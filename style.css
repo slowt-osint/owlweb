@@ -143,3 +143,16 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .setpos button:hover{color:var(--text);border-color:#3a4553}
 .setpos button.RU.on{background:#7a3312;border-color:#7a3312;color:#ffe2d1}
 .setpos button.UA.on{background:#1f4f8f;border-color:#1f4f8f;color:#dbe9ff}
+.chipbtn{border:0;background:transparent;color:inherit;font:inherit;font-size:11px;font-weight:600;text-decoration:underline;cursor:pointer;padding:0}
+.chipbtn.dismiss{color:var(--muted);text-decoration:none;border:1px solid var(--line2);border-radius:6px;padding:2px 6px}
+.chipbtn.dismiss:hover{color:#ffb7ae;border-color:#5a2a26}
+.src .chipbtn{align-self:flex-start;color:var(--muted);text-decoration:none;margin-top:2px;font-size:12px;font-weight:500}
+.src .chipbtn:hover{color:var(--text)}
+.xsrc{display:flex;align-items:center;gap:4px;font-size:12px;margin-top:4px;min-width:0}
+.xsrc a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xsrc .x{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+.xsrc .x:hover{color:#ffb7ae}
+.src-in{width:100%;margin-top:4px;box-sizing:border-box}
+.prev .links{display:flex;flex-direction:column;gap:2px}
+.bar .btn{height:40px}
+.bar .btn:disabled{opacity:.45;cursor:default}

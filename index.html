@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -36,7 +36,9 @@
     <div class="bar">
       <span id="selcount">No rows selected</span>
       <span class="spacer"></span>
-      <span class="muted small">Double-click a town or text to edit · copies A–G and the unit</span>
+      <span class="muted small">Double-click a town or text to edit</span>
+      <button type="button" class="btn" id="mergebtn" disabled title="Merge the ticked rows into one (the oldest stays)">Merge</button>
+      <button type="button" class="btn" id="dismissbtn" disabled title="Leave the ticked rows out">Dismiss</button>
       <button type="button" class="primary" id="sendbtn" disabled>Copy for production</button>
     </div>
   </section>
@@ -81,6 +83,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

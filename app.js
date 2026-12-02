@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v8 · 02/12 20:50";
+const VERSION = "v9 · 02/12 21:05";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -56,6 +56,13 @@ function withLocal(g) {
   o.flag_orig = g.flag_text;
   o.flag_edited = ed.flag === "RU" || ed.flag === "UA";
   if (o.flag_edited) { o.side = ed.flag; o.km = null; o.flag_text = ed.flag === "RU" ? "Ru Position" : "Ua Position"; }
+  // Merging, dismissing, extra sources (all per browser). merged: {childId: parentId}
+  const merged = store.get("merged");
+  o.merged_into = merged[g.id] ? +merged[g.id] : null;
+  o.dismissed = !!store.get("dismissed")[g.id];
+  o.children = Object.keys(merged).filter((k) => +merged[k] === g.id).map(Number);
+  o.extra = store.get("sources")[g.id] || [];
+  o.links = [g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra];
   o.town_edited = o.town !== o.town_orig;
   o.text_edited = o.text !== o.text_orig;
   return o;
@@ -71,13 +78,23 @@ function listGeos(q) {
   else if (q.flag === "20") items = items.filter((g) => g.km != null);
   else if (q.flag === "pos") items = items.filter((g) => g.km == null);
   if (q.doubles === "1") items = items.filter((g) => g.double);
-  if (q.hide_sent === "1") items = items.filter((g) => !g.sent);
+  if (q.hide_sent === "1") items = items.filter((g) => !g.sent && !g.dismissed && !g.merged_into);
   if (q.source === "x" || q.source === "tg") items = items.filter((g) => g.platform === q.source);
   const n = (q.q || "").trim().toLowerCase();
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
   return { items: items.slice(0, 500), total: items.length };
 }
 const tsvCell = (s) => String(s ?? "").replace(/[\t\r\n]+/g, " ");
+// several links go into one cell, one per line (a quoted cell keeps its line breaks when pasted)
+const tsvLinks = (l) => l.length > 1 ? '"' + l.join("\n").replace(/"/g, '""') + '"' : tsvCell(l[0]);
+function shortOf(url) {
+  try {
+    const u = new URL(url), p = u.pathname.split("/").filter(Boolean);
+    if (/(^|\.)t\.me$/.test(u.hostname)) return ["tg", p.slice(-2).join("/")];
+    if (/(^|\.)(x|twitter)\.com$/.test(u.hostname)) return ["x", "@" + (p[0] || "")];
+    return [u.hostname.replace(/^www\./, ""), p.slice(-1)[0] || ""];
+  } catch { return ["?", url]; }
+}
 async function api(path, body) {
   await loadBase();
   const u = new URL(path, "http://x");
@@ -106,9 +123,46 @@ async function api(path, body) {
     store.set("units", s);
     return { ok: true };
   }
+  if (u.pathname === "/api/merge") {
+    // the oldest post becomes the row that stays; the others (and anything merged into them) go into it
+    const m = store.get("merged");
+    const ids = [...new Set(body.ids.map((id) => +(m[id] || id)))].filter((id) => base.byId.has(id));
+    if (ids.length < 2) throw new Error("pick at least two different rows");
+    ids.sort((a, b) => Date.parse(base.byId.get(a).iso) - Date.parse(base.byId.get(b).iso));
+    const keep = ids[0];
+    for (const id of ids.slice(1)) {
+      m[id] = keep;
+      for (const k of Object.keys(m)) if (+m[k] === id) m[k] = keep;
+    }
+    delete m[keep];
+    store.set("merged", m);
+    return { ok: true, keep, merged: ids.length - 1 };
+  }
+  if (u.pathname === "/api/unmerge") {
+    const m = store.get("merged"); delete m[body.id]; store.set("merged", m);
+    return { ok: true };
+  }
+  if (u.pathname === "/api/dismiss") {
+    const d = store.get("dismissed"), at = new Date().toISOString();
+    body.ids.forEach((id) => (body.undo ? delete d[id] : (d[id] = at)));
+    store.set("dismissed", d);
+    return { ok: true, n: body.ids.length };
+  }
+  if (u.pathname === "/api/source") {
+    const src = store.get("sources"), list = src[body.id] || [];
+    if (body.remove) src[body.id] = list.filter((x) => x !== body.remove);
+    else {
+      const url = String(body.url || "").trim();
+      if (!/^https?:\/\/\S+\.\S+/.test(url)) throw new Error("not a link (must start with http:// or https://)");
+      if (!list.includes(url)) src[body.id] = [...list, url];
+    }
+    if (!(src[body.id] || []).length) delete src[body.id];
+    store.set("sources", src);
+    return { ok: true };
+  }
   if (u.pathname === "/api/send") {
     const geos = body.ids.map((id) => base.byId.get(+id)).filter(Boolean).map(withLocal);
-    const tsv = geos.map((g) => [g.date, g.time, g.town, g.geo, g.flag_text, g.text, g.url, g.unit].map(tsvCell).join("\t")).join("\n");
+    const tsv = geos.map((g) => [...[g.date, g.time, g.town, g.geo, g.flag_text, g.text].map(tsvCell), tsvLinks(g.links), tsvCell(g.unit)].join("\t")).join("\n");
     await navigator.clipboard.writeText(tsv);
     const s = store.get("sent"), at = new Date().toISOString();
     geos.forEach((g) => (s[g.id] = at));
@@ -210,8 +264,18 @@ function setMapMode(m) {
 $("#mapmode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMapMode(b.dataset.v); });
 
 // ---- list -------------------------------------------------------------------------------
+function srcExtra(g) {
+  const link = (url, rm) => { const [p, sh] = shortOf(url); return `<span class="xsrc"><a href="${esc(url)}" target="_blank" rel="noopener"><span class="plat">${esc(p)}</span>${esc(sh)}</a>${rm}</span>`; };
+  const kids = g.children.map((c) => { const k = base.byId.get(c); return k ? link(k.url, `<button type="button" class="x" data-unmerge="${c}" title="Unmerge /p/${c}">×</button>`) : ""; }).join("");
+  const extra = g.extra.map((u) => link(u, `<button type="button" class="x" data-rmsrc="${esc(u)}" title="Remove this source">×</button>`)).join("");
+  const ed = state.editing;
+  const add = ed && ed.id === g.id && ed.field === "src"
+    ? `<label><span class="sr">Add source link</span><input class="edit-in src-in" data-edit="src" placeholder="https://…"></label>`
+    : `<button type="button" class="chipbtn" data-addsrc title="Add another source link">+ source</button>`;
+  return kids + extra + add;
+}
 function rowHtml(g) {
-  const cls = ["grid", "row", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
+  const cls = ["grid", "row", g.dismissed || g.merged_into ? "sent" : "", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
   const ed = state.editing;
   const town = ed && ed.id === g.id && ed.field === "town"
     ? `<label><span class="sr">Edit town</span><input class="edit-in" data-edit="town" value="${esc(g.town)}"></label>`
@@ -221,6 +285,10 @@ function rowHtml(g) {
     : `<span class="txt" data-dbl="text" title="Double-click to edit">${esc(g.text)}</span>`;
   const dbl = g.double === "same" ? `<span class="chip same">Same spot · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a></span>`
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)}</a></span>` : "";
+  const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
+  const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
+  const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
+    : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
   const opts = ['<option value="">—</option>'].concat(state.units.map((u) => `<option${u === g.unit ? " selected" : ""}>${esc(u)}</option>`)).join("");
   return `<div class="${cls}" data-id="${g.id}">
@@ -229,9 +297,9 @@ function rowHtml(g) {
     <div class="where">${town}<a class="geo" href="${esc(g.viewer_url)}" target="_blank" rel="noopener" title="Open in UA Control Map viewer (map of that day)">${g.geo}</a></div>
     <div class="frontcell">${flagHtml(g)}<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>${g.flag_edited ? '<span class="chip edited">set</span>' : ""}</div>
-    <div class="textcell">${text}<div class="chips">${dbl}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button></div></div>
+    <div class="textcell">${text}<div class="chips">${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
-    <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a></div>
+    <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
 }
 
@@ -241,6 +309,8 @@ function render() {
   const n = state.checked.size;
   $("#selcount").textContent = n ? `${n} row${n === 1 ? "" : "s"} selected` : "No rows selected";
   $("#sendbtn").disabled = !n;
+  $("#mergebtn").disabled = n < 2;
+  $("#dismissbtn").disabled = !n;
   drawPins();
   const el = state.editing && document.querySelector(`.row[data-id="${state.editing.id}"] [data-edit]`);
   if (el) { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
@@ -269,7 +339,8 @@ function select(id, scroll) {
 
 async function saveEdit(id, field, value) {
   state.editing = null;
-  try { await api("/api/edit", { id, field, value }); } catch (e) { toast("Not saved: " + e.message, true); }
+  if (field === "src" && !value.trim()) return render();
+  try { await api(field === "src" ? "/api/source" : "/api/edit", field === "src" ? { id, url: value } : { id, field, value }); } catch (e) { toast("Not saved: " + e.message, true); }
   await load();
 }
 
@@ -282,6 +353,14 @@ rows.addEventListener("click", (e) => {
   if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
   const post = e.target.closest("a.post");
   if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  const act = (path, body, msg) => api(path, body).then((r) => { if (msg) toast(msg(r)); return load(); }).catch((err) => toast(err.message, true));
+  let t;
+  if ((t = e.target.closest("[data-mergewith]"))) return act("/api/merge", { ids: [id, +t.dataset.mergewith] }, (r) => `Merged into /p/${r.keep}`);
+  if ((t = e.target.closest("[data-unmerge]"))) return act("/api/unmerge", { id: +t.dataset.unmerge }, () => "Unmerged");
+  if ((t = e.target.closest("[data-dismiss]"))) return act("/api/dismiss", { ids: [id] }, () => "Dismissed (Archive shows it)");
+  if ((t = e.target.closest("[data-restore]"))) return act("/api/dismiss", { ids: [id], undo: true }, () => "Restored");
+  if ((t = e.target.closest("[data-rmsrc]"))) return act("/api/source", { id, remove: t.dataset.rmsrc });
+  if (e.target.closest("[data-addsrc]")) { state.editing = { id, field: "src" }; return render(); }
   const pos = e.target.closest("[data-pos]");
   if (pos) {
     const g = state.items.find((x) => x.id === id);
@@ -463,7 +542,7 @@ async function openDetail(id, push, showPost) {
       ${g.original !== g.text ? `<p style="margin:0;line-height:1.5" class="muted">${esc(g.original)}</p>` : ""}</div>
     ${g.units_ai.length || g.unit ? `<div style="display:flex;flex-direction:column;gap:8px"><span class="label">Units</span><div class="chips">${g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("")}${g.unit ? `<span class="chip edited">chosen: ${esc(g.unit)}</span>` : ""}</div></div>` : ""}
     <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Doubles</span><span>${dbl}</span></div>
-    <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Source</span><div class="btnrow"><a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="plat">${esc(g.platform)}</span> ${esc(g.short)} ↗</a>${!showPost && emb ? `<button type="button" class="btn" data-showpost="${g.id}">Show post here</button>` : ""}</div></div>
+    <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Source${g.links.length > 1 ? "s · " + g.links.length : ""}</span>${g.links.length > 1 ? `<div style="display:flex;flex-direction:column;gap:4px">${g.links.slice(1).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener"><span class="plat">${esc(shortOf(l)[0])}</span> ${esc(shortOf(l)[1])} ↗</a>`).join("")}</div>` : ""}<div class="btnrow"><a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="plat">${esc(g.platform)}</span> ${esc(g.short)} ↗</a>${!showPost && emb ? `<button type="button" class="btn" data-showpost="${g.id}">Show post here</button>` : ""}</div></div>
     <div class="box"><span class="mono">${esc(link)}</span><div class="btnrow"><button type="button" class="btn" data-copy="${esc(link)}">Copy short link</button>
       <button type="button" class="btn" data-sendone="${g.id}">Copy this row for production</button></div></div>`;
   d.hidden = false;
@@ -496,12 +575,16 @@ async function openSend(ids) {
   const geos = await Promise.all(ids.map((id) => api("/api/geo/" + id)));
   $("#modal-title").textContent = `Copy ${geos.length} row${geos.length === 1 ? "" : "s"} for the production sheet`;
   $("#preview").innerHTML = `<div class="prev head"><span>A date</span><span>B time</span><span>C location</span><span>D geolocation</span><span>E flag</span><span>F text</span><span>G link</span><span>unit</span></div>` +
-    geos.map((g) => `<div class="prev ${g.double}"><span class="mono">${g.date}</span><span class="mono">${g.time}</span><span>${esc(g.town)}</span><span class="mono">${g.geo}</span><span>${esc(g.flag_text)}</span><span>${esc(g.text)}</span><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.short)}</a><span>${esc(g.unit) || '<span class="muted">—</span>'}</span></div>`).join("");
+    geos.map((g) => `<div class="prev ${g.double}"><span class="mono">${g.date}</span><span class="mono">${g.time}</span><span>${esc(g.town)}</span><span class="mono">${g.geo}</span><span>${esc(g.flag_text)}</span><span>${esc(g.text)}</span><span class="links">${g.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(shortOf(l)[1])}</a>`).join("")}</span><span>${esc(g.unit) || '<span class="muted">—</span>'}</span></div>`).join("");
   $("#confirm").textContent = `Copy ${geos.length}`;
   $("#modal").hidden = false;
   $("#confirm").focus();
 }
 $("#sendbtn").addEventListener("click", () => openSend([...state.checked]));
+$("#mergebtn").addEventListener("click", () => api("/api/merge", { ids: [...state.checked] })
+  .then((r) => { state.checked.clear(); toast(`${r.merged + 1} rows merged into /p/${r.keep}`); load(); }).catch((e) => toast(e.message, true)));
+$("#dismissbtn").addEventListener("click", () => api("/api/dismiss", { ids: [...state.checked] })
+  .then((r) => { state.checked.clear(); toast(`${r.n} dismissed (Archive shows them)`); load(); }).catch((e) => toast(e.message, true)));
 $("#cancel").addEventListener("click", () => ($("#modal").hidden = true));
 $("#modal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#modal").hidden = true; });
 $("#confirm").addEventListener("click", async () => {
