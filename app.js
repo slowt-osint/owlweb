@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v12 · 02/12 21:30";
+const VERSION = "v13 · 02/12 21:40";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -280,7 +280,7 @@ function rowHtml(g) {
   const ed = state.editing;
   const town = ed && ed.id === g.id && ed.field === "town"
     ? `<label><span class="sr">Edit town</span><input class="edit-in" data-edit="town" value="${esc(g.town)}"></label>`
-    : `<span class="town" data-dbl="town" title="Double-click to edit">${esc(g.town) || '<span class="muted">—</span>'}${g.town_edited ? ' <span class="chip edited">edited</span>' : ""}</span>`;
+    : `<span class="townrow"><span class="town" data-dbl="town" title="${esc(g.town)} · double-click to edit">${esc(g.town) || '<span class="muted">—</span>'}</span>${g.town_edited ? '<span class="chip edited">edited</span>' : ""}</span>`;
   const text = ed && ed.id === g.id && ed.field === "text"
     ? `<label><span class="sr">Edit text</span><textarea class="edit-in" rows="3" data-edit="text">${esc(g.text)}</textarea></label><span class="hint">Enter saves · Shift+Enter new line · Esc cancels</span>`
     : `<span class="txt" data-dbl="text" title="Double-click to edit">${esc(g.text)}</span>`;
@@ -293,9 +293,8 @@ function rowHtml(g) {
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
   const opts = ['<option value="">—</option>'].concat(state.units.map((u) => `<option${u === g.unit ? " selected" : ""}>${esc(u)}</option>`)).join("");
   return `<div class="${cls}" data-id="${g.id}">
-    <label><span class="sr">Select for production</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label>
-    <div class="when"><span>${g.time}</span><span class="d">${g.date}</span></div>
-    <div class="where">${town}<a class="geo" href="${esc(g.viewer_url)}" target="_blank" rel="noopener" title="Open in UA Control Map viewer (map of that day)">${g.geo}</a></div>
+    <div class="when"><label><span class="sr">Select</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label><span class="td"><span>${g.time}</span><span class="d">${g.date}</span></span></div>
+    <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
     <div class="textcell">${text}<div class="chips">${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
@@ -354,6 +353,8 @@ rows.addEventListener("click", (e) => {
   if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
   const post = e.target.closest("a.post");
   if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  const cp = e.target.closest("[data-copy]");
+  if (cp) { navigator.clipboard.writeText(cp.dataset.copy).then(() => toast("Copied " + cp.dataset.copy), () => toast("Copy failed", true)); return; }
   const act = (path, body, msg) => api(path, body).then((r) => { if (msg) toast(msg(r)); return load(); }).catch((err) => toast(err.message, true));
   let t;
   if ((t = e.target.closest("[data-mergewith]"))) return act("/api/merge", { ids: [id, +t.dataset.mergewith] }, (r) => `Merged into /p/${r.keep}`);
