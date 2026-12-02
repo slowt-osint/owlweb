@@ -156,3 +156,4 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .prev .links{display:flex;flex-direction:column;gap:2px}
 .bar .btn{height:40px}
 .bar .btn:disabled{opacity:.45;cursor:default}
+.frontcell.set .flag{box-shadow:0 0 0 2px #3fb26b}
