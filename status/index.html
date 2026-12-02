@@ -37,7 +37,8 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)
 <h2>Info</h2><div class="grid" id="info"></div>
 <script>
 "use strict";
-// Reads ../data/status.json, uploaded by statuspage.py on the ProDesk (status-public.json).
+// Reads status.json from the repo's "data" branch (force-pushed by upload-status.sh on the ProDesk),
+// falling back to ../data/status.json (sample) when that isn't there or when testing locally.
 // Red banner when it hasn't been updated for 40+ minutes: the ProDesk, cron or the upload stopped.
 const STALE_MIN = 40;
 const $ = (s) => document.querySelector(s);
@@ -48,6 +49,14 @@ const card = (c) => {
   }
   return d;
 };
+const LIVE = location.hostname.endsWith(".github.io")
+  ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/data/status.json` : null;
+async function fetchFirst(urls) {
+  for (const u of urls) {
+    try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
+  }
+  throw new Error("not found");
+}
 let gen = null;
 function tick() {
   if (gen === null) return;
@@ -60,9 +69,7 @@ function tick() {
 }
 async function load() {
   try {
-    const r = await fetch("../data/status.json", { cache: "no-cache" });
-    if (!r.ok) throw new Error(r.status);
-    const s = await r.json();
+    const s = await fetchFirst([LIVE, "../data/status.json"].filter(Boolean));
     gen = s.generated;
     $("#alerts").replaceChildren(...(s.alerts || []).map(card));
     $("#info").replaceChildren(...(s.info || []).map(card));

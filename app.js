@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v15 · 02/12 21:50";
+const VERSION = "v16 · 02/12 22:05";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -67,19 +67,10 @@ function withLocal(g) {
   o.text_edited = o.text !== o.text_orig;
   return o;
 }
-const amsDay = (d) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", day: "2-digit", month: "2-digit" }).format(d);
 function listGeos(q) {
   let items = base.items.map(withLocal);
-  const now = Date.now(), age = (g) => now - Date.parse(g.iso), H = 3600e3;
-  if (q.period === "today") { const d = amsDay(new Date()); items = items.filter((g) => g.date === d && age(g) < 36 * H); }
-  else if (q.period === "48h") items = items.filter((g) => age(g) <= 48 * H);
-  else if (q.period === "7d") items = items.filter((g) => age(g) <= 7 * 24 * H);
-  if (q.flag === "5") items = items.filter((g) => g.km != null && g.km <= 5);
-  else if (q.flag === "20") items = items.filter((g) => g.km != null);
-  else if (q.flag === "pos") items = items.filter((g) => g.km == null);
   if (q.doubles === "1") items = items.filter((g) => g.double);
   if (q.hide_sent === "1") items = items.filter((g) => !g.sent && !g.dismissed && !g.merged_into);
-  if (q.source === "x" || q.source === "tg") items = items.filter((g) => g.platform === q.source);
   const n = (q.q || "").trim().toLowerCase();
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
   return { items: items.slice(0, 500), total: items.length };
@@ -318,8 +309,7 @@ function render() {
 
 async function load() {
   // Default: only rows still to process (not copied yet). Archive: everything in the export.
-  const p = new URLSearchParams({ period: "all", flag: "all", doubles: state.doubles ? 1 : 0,
-    hide_sent: state.archive ? 0 : 1, source: "all", q: state.q });
+  const p = new URLSearchParams({ doubles: state.doubles ? 1 : 0, hide_sent: state.archive ? 0 : 1, q: state.q });
   try {
     const d = await api("/api/geos?" + p);
     state.items = d.items;
@@ -599,13 +589,22 @@ $("#confirm").addEventListener("click", async () => {
   } catch (e) { toast("Copy failed: " + e.message, true); }
 });
 
+// Live files from the ProDesk are force-pushed to the repo's "data" branch (one commit, so no history
+// and no Pages rebuild each time) and read from raw.githubusercontent.com (cached up to ~5 min).
+// Until that exists, or when testing locally, the copy in this site's data/ folder is used.
+const LIVE_DATA = location.hostname.endsWith(".github.io")
+  ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/data/` : null;
+async function fetchFirst(urls) {
+  for (const u of urls) {
+    try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
+  }
+  throw new Error("not found");
+}
 // ---- status button: green = all good, red = a problem or no update for 40+ min ------------
 async function loadStatus() {
   const b = $("#statusbtn");
   try {
-    const r = await fetch(DATA + "status.json", { cache: "no-cache" });
-    if (!r.ok) throw new Error(r.status);
-    const s = await r.json();
+    const s = await fetchFirst([LIVE_DATA && LIVE_DATA + "status.json", DATA + "status.json"].filter(Boolean));
     const mins = Math.round((Date.now() / 1000 - s.generated) / 60);
     const good = s.state === "ok" && (mins <= 40 || s.sample);  // sample file never goes stale
     b.className = "statusbtn " + (good ? "ok" : "bad");
