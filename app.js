@@ -1,6 +1,9 @@
 // OwlMapper web viewer: static GitHub Pages version. Plain JS + Leaflet.
 "use strict";
 
+// Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
+const VERSION = "v4 · 02/12 20:20";
+
 const state = { period: "48h", flag: "all", doubles: false, hideSent: false, source: "all", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
 const $ = (s) => document.querySelector(s);
@@ -153,12 +156,14 @@ function drawPins() {
 // The viewer reads its #d=<day>&map=<zoom>/<lat>/<lon> only when it loads, so moving it to another
 // spot means reloading the frame (the ?v= counter forces that). The red ring marks the centre = the spot.
 const VIEWER = "https://foosint.github.io/uacontrolmap-viewer/";
+const VIEWER_ZOOM = 8;  // zoom level when an item is clicked
 let mapMode = "owl", owlAt = null, owlN = 0;
 try { if (localStorage.getItem("owl.mapmode") === "pins") mapMode = "pins"; } catch {}
 function owlGo(g) {
   if (!g || owlAt === g.id) return;
   owlAt = g.id;
-  $("#owlframe").src = `${VIEWER}?v=${++owlN}#${g.viewer_url.split("#")[1]}`;
+  const day = new URLSearchParams(g.viewer_url.split("#")[1]).get("d");
+  $("#owlframe").src = `${VIEWER}?v=${++owlN}#d=${day}&map=${VIEWER_ZOOM}/${g.lat.toFixed(4)}/${g.lon.toFixed(4)}`;
   $("#owl").classList.add("has-sel");
 }
 function setMapMode(m) {
@@ -479,6 +484,7 @@ $("#confirm").addEventListener("click", async () => {
 
 // ---- start -------------------------------------------------------------------------------
 (async () => {
+  $("#version").textContent = VERSION;
   setMapMode(mapMode);
   try { state.units = (await api("/api/units")).units; } catch (e) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + e.message, true); }
   await load();
