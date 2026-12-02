@@ -120,12 +120,17 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 /* embedded UA Control Map viewer */
 .owl{position:absolute;inset:0;z-index:450;display:none;background:#0c1014}
 .mapwrap.mode-owl .owl{display:block}
-.mapwrap.mode-owl .legend{display:none}
-.mapwrap.mode-owl .leaflet-control-container{display:none}
+.mapwrap.mode-owl .legend,.mapwrap.mode-owl .leaflet-control-container{display:none}
 .owl iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.owl .cross{display:none;position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid #ff4d4d;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 2px rgba(0,0,0,.35);pointer-events:none}
-.owl.has-sel .cross{display:block}
-.owl.moved .cross{display:none}
-.owl .owlback{display:none;position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:2;box-shadow:0 4px 16px rgba(0,0,0,.5)}
-.owl.has-sel .owlback{display:inline-flex}
+.owl .shield{display:none;position:absolute;inset:0;z-index:1;cursor:zoom-in}
+.owl .cross{display:none;position:absolute;left:50%;top:50%;z-index:2;width:30px;height:30px;margin:-15px 0 0 -15px;padding:0;background:transparent;border:2px solid #ff4d4d;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 2px rgba(0,0,0,.35);cursor:zoom-in}
+.owl .cross:hover{border-color:#ff8080;transform:scale(1.15)}
+.owl.has-sel:not(.moved) .shield,.owl.has-sel:not(.moved) .cross{display:block}
+.owl .owlbar{display:none;position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:3;gap:8px;align-items:center;padding:6px;border-radius:10px;background:rgba(18,22,27,.92);border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.5);white-space:nowrap}
+.owl.has-sel .owlbar{display:flex}
+.owl .owlbar .btn{height:32px;padding:0 10px}
+.owl .spot-ctl{display:flex;gap:8px;align-items:center}
+.owl #owlback{display:none}
+.owl.moved .spot-ctl{display:none}
+.owl.moved #owlback{display:inline-flex}
 .version{font-size:12px;color:var(--muted);padding:2px 6px;border:1px solid var(--line);border-radius:6px}

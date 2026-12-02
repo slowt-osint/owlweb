@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v5 · 02/12 20:25";
+const VERSION = "v6 · 02/12 20:35";
 
 const state = { period: "48h", flag: "all", doubles: false, hideSent: false, source: "all", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -159,20 +159,41 @@ const VIEWER = "https://foosint.github.io/uacontrolmap-viewer/";
 const VIEWER_ZOOM = 8;  // zoom level when an item is clicked
 let mapMode = "owl", owlAt = null, owlN = 0;
 try { if (localStorage.getItem("owl.mapmode") === "pins") mapMode = "pins"; } catch {}
-// The ring is an overlay at the frame's centre, not part of the viewer: once the mouse goes onto the
-// viewer (zoom/pan there moves the map), hide it and offer "Back to spot", which reloads at the spot.
+// The ring is an overlay at the frame's centre, not part of the viewer. While a spot is shown, a
+// see-through shield lies over the viewer: scrolling and clicking the ring zoom by reloading the viewer
+// centred on the spot, so the ring stays right. "Explore map" lifts the shield (the ring hides, because
+// dragging moves the map under it); "Back to spot" puts it back.
+let owlZoom = VIEWER_ZOOM;
 function owlGo(g, force) {
   if (!g || (owlAt === g.id && !force)) return;
+  if (owlAt !== g.id) owlZoom = VIEWER_ZOOM;
   owlAt = g.id;
   const day = new URLSearchParams(g.viewer_url.split("#")[1]).get("d");
-  $("#owlframe").src = `${VIEWER}?v=${++owlN}#d=${day}&map=${VIEWER_ZOOM}/${g.lat.toFixed(4)}/${g.lon.toFixed(4)}`;
+  $("#owlframe").src = `${VIEWER}?v=${++owlN}#d=${day}&map=${owlZoom}/${g.lat.toFixed(4)}/${g.lon.toFixed(4)}`;
   $("#owl").classList.add("has-sel");
   $("#owl").classList.remove("moved");
+  $("#owlzoom").textContent = "zoom " + owlZoom;
 }
-$("#owl").addEventListener("mouseenter", () => { if (owlAt !== null) $("#owl").classList.add("moved"); });
+function owlZoomBy(n) {
+  const z = Math.max(3, Math.min(17, owlZoom + n));
+  if (z === owlZoom) return;
+  owlZoom = z;
+  owlGo(base && base.byId.get(owlAt), true);
+}
+let wheelAcc = 0, wheelT;
+$("#owlshield").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  wheelAcc += e.deltaY < 0 ? 1 : -1;
+  $("#owlzoom").textContent = "zoom " + Math.max(3, Math.min(17, owlZoom + wheelAcc));
+  clearTimeout(wheelT);
+  wheelT = setTimeout(() => { const n = wheelAcc; wheelAcc = 0; owlZoomBy(n); }, 350);
+}, { passive: false });
+$("#owlshield").addEventListener("dblclick", () => owlZoomBy(2));
+$("#owlring").addEventListener("click", () => owlZoomBy(2));
+$("#owlin").addEventListener("click", () => owlZoomBy(1));
+$("#owlout").addEventListener("click", () => owlZoomBy(-1));
+$("#owlexplore").addEventListener("click", () => $("#owl").classList.add("moved"));
 $("#owlback").addEventListener("click", () => owlGo(base && base.byId.get(owlAt), true));
-// after "Back to spot" the mouse is still inside the frame: moving from the button onto the viewer counts too
-$("#owlback").addEventListener("mouseleave", (e) => { if (e.relatedTarget === $("#owlframe")) $("#owl").classList.add("moved"); });
 function setMapMode(m) {
   mapMode = m;
   try { localStorage.setItem("owl.mapmode", m); } catch {}
