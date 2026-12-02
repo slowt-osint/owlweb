@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>OwlMapper status</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--txt:#e7e9ee;--mut:#8b91a0;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--info:#58a6ff;--line:#262d36}
+*{box-sizing:border-box}
+body{margin:0;padding:18px;background:var(--bg);color:var(--txt);font:15px/1.35 -apple-system,system-ui,Inter,sans-serif}
+header{display:flex;align-items:center;gap:14px;margin-bottom:16px;flex-wrap:wrap}
+.dot{width:18px;height:18px;border-radius:50%;background:var(--mut)}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+h1{font-size:24px;margin:0}
+.sub{color:var(--mut);margin-left:auto;text-align:right;font-size:14px}
+a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:22px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.card{background:var(--card);border-radius:12px;padding:12px 14px;border-left:5px solid var(--line)}
+.card.ok{border-color:var(--ok)}.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}
+.t{color:var(--mut);font-size:13px}.v{font-size:22px;font-weight:600;margin:2px 0}
+.d{color:var(--mut);font-size:12px;white-space:pre-wrap;word-break:break-word}
+.banner{display:none;background:var(--bad);color:#fff;padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}
+.sample{padding:2px 8px;border-radius:6px;background:#3a321c;color:#ffd98a;font-size:12px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="banner" id="stale"></div>
+<header>
+  <div class="dot" id="dot"></div>
+  <h1 id="title">OwlMapper status</h1>
+  <span class="sample" id="sample" hidden>sample data</span>
+  <div class="sub"><a href="../">← OwlMapper</a><br><span id="ago">loading…</span></div>
+</header>
+<h2>Needs attention when red</h2><div class="grid" id="alerts"></div>
+<h2>Info</h2><div class="grid" id="info"></div>
+<script>
+"use strict";
+// Reads ../data/status.json, uploaded by statuspage.py on the ProDesk (status-public.json).
+// Red banner when it hasn't been updated for 40+ minutes: the ProDesk, cron or the upload stopped.
+const STALE_MIN = 40;
+const $ = (s) => document.querySelector(s);
+const card = (c) => {
+  const d = document.createElement("div"); d.className = "card " + (c.state || "");
+  for (const [cls, txt] of [["t", c.title], ["v", c.value], ["d", c.detail || ""]]) {
+    const e = document.createElement("div"); e.className = cls; e.textContent = txt ?? ""; d.append(e);
+  }
+  return d;
+};
+let gen = null;
+function tick() {
+  if (gen === null) return;
+  const m = Math.round((Date.now() / 1000 - gen) / 60);
+  $("#ago").textContent = "updated " + (m < 1 ? "just now" : m < 90 ? m + " min ago" : (m / 60).toFixed(1) + " h ago");
+  const stale = m > STALE_MIN;
+  $("#stale").style.display = stale ? "block" : "none";
+  $("#stale").textContent = `Not updated for ${m} minutes: the ProDesk, its status script or the upload may have stopped.`;
+  return stale;
+}
+async function load() {
+  try {
+    const r = await fetch("../data/status.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error(r.status);
+    const s = await r.json();
+    gen = s.generated;
+    $("#alerts").replaceChildren(...(s.alerts || []).map(card));
+    $("#info").replaceChildren(...(s.info || []).map(card));
+    $("#sample").hidden = !s.sample;
+    const stale = tick() && !s.sample;  // the sample file never goes stale
+    if (s.sample) $("#stale").style.display = "none";
+    const state = stale ? "bad" : s.state;
+    $("#dot").className = "dot " + state;
+    const label = { ok: "All good", warn: "Needs a look", bad: "Problem" }[state] || "?";
+    $("#title").textContent = "OwlMapper · " + label;
+    document.title = "OwlMapper · " + label;
+  } catch (e) {
+    $("#dot").className = "dot bad"; $("#title").textContent = "OwlMapper · no status";
+    $("#ago").textContent = "status.json not found";
+  }
+}
+load(); setInterval(load, 60000); setInterval(tick, 30000);
+</script>
+</body>
+</html>

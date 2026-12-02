@@ -157,3 +157,9 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .bar .btn{height:40px}
 .bar .btn:disabled{opacity:.45;cursor:default}
 .frontcell.set .flag{box-shadow:0 0 0 2px #3fb26b}
+.statusbtn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--text);font-weight:600;font-size:13px;text-decoration:none}
+.statusbtn:hover{border-color:#3a4553;text-decoration:none}
+.statusbtn .sdot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.statusbtn.ok .sdot{background:#3fb950}
+.statusbtn.bad{border-color:#7a2a26;background:#2a1517}
+.statusbtn.bad .sdot{background:#f85149}

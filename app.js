@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v11 · 02/12 21:15";
+const VERSION = "v12 · 02/12 21:30";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -597,6 +597,22 @@ $("#confirm").addEventListener("click", async () => {
     load();
   } catch (e) { toast("Copy failed: " + e.message, true); }
 });
+
+// ---- status button: green = all good, red = a problem or no update for 40+ min ------------
+async function loadStatus() {
+  const b = $("#statusbtn");
+  try {
+    const r = await fetch(DATA + "status.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error(r.status);
+    const s = await r.json();
+    const mins = Math.round((Date.now() / 1000 - s.generated) / 60);
+    const good = s.state === "ok" && (mins <= 40 || s.sample);  // sample file never goes stale
+    b.className = "statusbtn " + (good ? "ok" : "bad");
+    const bad = (s.alerts || []).filter((a) => a.state !== "ok" && a.state !== "info").map((a) => `${a.title}: ${a.value}`);
+    b.title = (good ? "All good" : mins > 40 ? `No status update for ${mins} min` : bad.join(" · ") || "Needs a look") + ` (updated ${mins} min ago)`;
+  } catch { b.className = "statusbtn"; b.title = "No status yet"; }
+}
+loadStatus(); setInterval(loadStatus, 120000);
 
 // ---- start -------------------------------------------------------------------------------
 (async () => {
