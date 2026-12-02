@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v7 · 02/12 20:45";
+const VERSION = "v8 · 02/12 20:50";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -52,6 +52,10 @@ function withLocal(g) {
   const ed = store.get("edits")[g.id] || {};
   const o = { ...g, town: ed.town ?? g.town_orig, text: ed.text ?? g.text_orig,
               unit: store.get("units")[g.id] || "", sent: !!store.get("sent")[g.id] };
+  // Front: "RU"/"UA" set by hand overrides the computed flag and becomes "Ru Position"/"Ua Position"
+  o.flag_orig = g.flag_text;
+  o.flag_edited = ed.flag === "RU" || ed.flag === "UA";
+  if (o.flag_edited) { o.side = ed.flag; o.km = null; o.flag_text = ed.flag === "RU" ? "Ru Position" : "Ua Position"; }
   o.town_edited = o.town !== o.town_orig;
   o.text_edited = o.text !== o.text_orig;
   return o;
@@ -90,7 +94,8 @@ async function api(path, body) {
   if (u.pathname === "/api/edit") {
     const g = base.byId.get(+body.id), e = store.get("edits"), val = String(body.value ?? "").trim();
     const cur = e[body.id] || {};
-    if (g && val === g[body.field + "_orig"]) delete cur[body.field]; else cur[body.field] = val;
+    const same = body.field === "flag" ? (!val || (g && g.km == null && g.side === val)) : (g && val === g[body.field + "_orig"]);
+    if (same) delete cur[body.field]; else cur[body.field] = val;
     if (Object.keys(cur).length) e[body.id] = cur; else delete e[body.id];
     store.set("edits", e);
     return { ok: true };
@@ -222,7 +227,8 @@ function rowHtml(g) {
     <label><span class="sr">Select for production</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label>
     <div class="when"><span>${g.time}</span><span class="d">${g.date}</span></div>
     <div class="where">${town}<a class="geo" href="${esc(g.viewer_url)}" target="_blank" rel="noopener" title="Open in UA Control Map viewer (map of that day)">${g.geo}</a></div>
-    <div>${flagHtml(g)}</div>
+    <div class="frontcell">${flagHtml(g)}<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
+      `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>${g.flag_edited ? '<span class="chip edited">set</span>' : ""}</div>
     <div class="textcell">${text}<div class="chips">${dbl}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button></div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a></div>
@@ -276,6 +282,12 @@ rows.addEventListener("click", (e) => {
   if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
   const post = e.target.closest("a.post");
   if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  const pos = e.target.closest("[data-pos]");
+  if (pos) {
+    const g = state.items.find((x) => x.id === id);
+    const val = g && g.flag_edited && g.side === pos.dataset.pos ? "" : pos.dataset.pos;
+    return api("/api/edit", { id, field: "flag", value: val }).then(load).catch((err) => toast("Not saved: " + err.message, true));
+  }
   if (e.target.closest("[data-pencil]")) { state.editing = { id, field: "text" }; return render(); }
   if (e.target.closest("a, input, select, textarea, label")) return;
   if (state.selected !== id) select(id, false);
@@ -438,7 +450,7 @@ async function openDetail(id, push, showPost) {
   d.innerHTML = `
     <button type="button" class="btn close" data-close>Close</button>
     <div style="display:flex;flex-direction:column;gap:8px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${flagHtml(g)}<span class="muted">${esc(g.flag_text)}</span></div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${flagHtml(g)}<span class="muted">${esc(g.flag_text)}</span>${g.flag_edited ? `<span class="chip edited">set by hand · was ${esc(g.flag_orig)}</span>` : ""}</div>
       <h2>${esc(g.town) || "—"}</h2>
       <span class="mono muted">${g.date} · ${g.time} (Amsterdam)</span>
     </div>${postBox}
