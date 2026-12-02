@@ -29,7 +29,7 @@ button{font:inherit}
 .main{display:flex;flex-wrap:wrap;flex:1 1 auto;min-height:0}
 .list{flex:999 1 760px;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;max-height:calc(100vh - 58px)}
 .list .scroll{overflow:auto;flex:1 1 auto}
-.grid{display:grid;grid-template-columns:52px minmax(120px,170px) 104px minmax(280px,1fr) 112px minmax(120px,160px);gap:0 12px;padding:12px 16px;min-width:900px;align-items:start}
+.grid{display:grid;grid-template-columns:52px 132px 104px minmax(280px,1fr) 112px minmax(120px,160px);gap:0 12px;padding:12px 16px;min-width:840px;align-items:start}
 .grid.head{position:sticky;top:0;z-index:2;background:var(--panel);color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;border-bottom:1px solid var(--line);padding:10px 16px}
 .row{border-bottom:1px solid #1d232b;cursor:pointer}
 .row:hover{background:#151b22}
@@ -43,7 +43,7 @@ button{font:inherit}
 .when input{margin:0}
 .when .d{color:var(--muted)}
 .where{display:flex;flex-direction:column;gap:3px;min-width:0}
-.town{display:block;max-width:20ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:text}
+.town{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:text}
 .geocopy{align-self:flex-start;display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:6px;border:1px solid var(--line2);background:transparent;color:var(--muted);font:500 11px Inter,system-ui,sans-serif;cursor:pointer}
 .geocopy:hover{color:var(--text);border-color:#3a4553}
 .geo{font-family:"JetBrains Mono",monospace;font-size:12px}

@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v14 · 02/12 21:45";
+const VERSION = "v15 · 02/12 21:50";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
