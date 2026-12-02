@@ -14,7 +14,7 @@ button{font:inherit}
 .brand:hover{text-decoration:none;color:var(--text)}
 .test-badge{padding:2px 8px;border-radius:6px;background:#3a321c;color:#ffd98a;font-size:12px;font-weight:600}
 
-.filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 24px;border-bottom:1px solid var(--line)}
+.filters,.maptools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px;min-height:66px;box-sizing:border-box;border-bottom:1px solid var(--line)}
 .search{display:flex;align-items:center;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:0 12px;height:40px;flex:0 1 320px;min-width:220px}
 .search input{flex:1;background:transparent;border:0;outline:none;color:var(--text);font:inherit}
 .seg{display:flex;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:3px}
@@ -27,7 +27,7 @@ button{font:inherit}
 .select select{background:transparent;border:0;color:var(--text);font:inherit;outline:none}
 
 .main{display:flex;flex-wrap:wrap;flex:1 1 auto;min-height:0}
-.list{flex:999 1 760px;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;max-height:calc(100vh - 130px)}
+.list{flex:999 1 760px;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;max-height:calc(100vh - 58px)}
 .list .scroll{overflow:auto;flex:1 1 auto}
 .grid{display:grid;grid-template-columns:40px 60px minmax(170px,1.1fr) 114px minmax(300px,3.2fr) 118px minmax(130px,.75fr);gap:0 14px;padding:12px 20px;min-width:1120px;align-items:start}
 .grid.head{position:sticky;top:0;z-index:2;background:var(--panel);color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;border-bottom:1px solid var(--line);padding:10px 20px}
@@ -72,7 +72,12 @@ textarea.edit-in{resize:vertical}
 .primary{height:44px;padding:0 20px;border:0;border-radius:8px;background:var(--accent);color:#0b1a2b;font-weight:600;cursor:pointer}
 .primary:disabled{background:#232b35;color:#7d8794;cursor:default}
 
-.mapwrap{flex:1 1 420px;min-height:520px;position:relative;background:#0c1014}
+.mapwrap{flex:1 1 420px;min-height:520px;display:flex;flex-direction:column;background:#0c1014}
+.mapbody{position:relative;flex:1 1 auto;min-height:450px}
+.maptools{flex-wrap:nowrap;gap:6px;padding:12px}
+.maptools .spacer{flex:1}
+.maptools .seg button{padding:0 10px}
+#owlzoom{min-width:44px;text-align:center}
 #map{position:absolute;inset:0;background:#0c1014}
 .legend{position:absolute;left:12px;bottom:24px;z-index:500;padding:10px 12px;border-radius:10px;background:rgba(18,22,27,.94);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px;font-size:12px;color:#c9d1db}
 .legend .chips span:not(.line){padding:2px 8px;border-radius:5px;font-weight:600}
@@ -125,12 +130,10 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .owl .shield{display:none;position:absolute;inset:0;z-index:1;cursor:zoom-in}
 .owl .cross{display:none;position:absolute;left:50%;top:50%;z-index:2;width:30px;height:30px;margin:-15px 0 0 -15px;padding:0;background:transparent;border:2px solid #ff4d4d;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 2px rgba(0,0,0,.35);cursor:zoom-in}
 .owl .cross:hover{border-color:#ff8080;transform:scale(1.15)}
-.owl.has-sel:not(.moved) .shield,.owl.has-sel:not(.moved) .cross{display:block}
-.owl .owlbar{display:none;position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:3;gap:8px;align-items:center;padding:6px;border-radius:10px;background:rgba(18,22,27,.92);border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.5);white-space:nowrap}
-.owl.has-sel .owlbar{display:flex}
-.owl .owlbar .btn{height:32px;padding:0 10px}
-.owl .spot-ctl{display:flex;gap:8px;align-items:center}
-.owl #owlback{display:none}
-.owl.moved .spot-ctl{display:none}
-.owl.moved #owlback{display:inline-flex}
+.mapwrap.has-sel:not(.moved) .owl .shield,.mapwrap.has-sel:not(.moved) .owl .cross{display:block}
+.maptools .btn{height:34px;padding:0 10px}
+.maptools .spot-ctl{display:none;gap:6px;align-items:center}
+.maptools #owlback{display:none}
+.mapwrap.mode-owl.has-sel:not(.moved) .spot-ctl{display:flex}
+.mapwrap.mode-owl.has-sel.moved #owlback{display:inline-flex}
 .version{font-size:12px;color:var(--muted);padding:2px 6px;border:1px solid var(--line);border-radius:6px}

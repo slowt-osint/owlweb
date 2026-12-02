@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="top">
@@ -21,26 +21,14 @@
   <span class="muted mono" id="count">…</span>
 </header>
 
-<div class="filters">
-  <label class="search"><span class="sr">Search</span>
-    <input type="search" id="q" placeholder="Search text, town, unit, source"></label>
-  <div class="seg" role="group" aria-label="Period" id="period">
-    <button type="button" data-v="today">Today</button><button type="button" data-v="48h" class="on">48 h</button><button type="button" data-v="7d">7 days</button><button type="button" data-v="all">All</button>
-  </div>
-  <div class="seg" role="group" aria-label="Distance to front" id="flag">
-    <button type="button" data-v="all" class="on">All</button><button type="button" data-v="5">≤ 5 km</button><button type="button" data-v="20">≤ 20 km</button><button type="button" data-v="pos">Positions</button>
-  </div>
-  <button type="button" class="toggle" id="doubles" aria-pressed="false"><span class="dot red"></span>Only doubles</button>
-  <button type="button" class="toggle" id="hidesent" aria-pressed="false">Hide copied</button>
-  <div class="seg" role="group" aria-label="Map" id="mapmode">
-    <button type="button" data-v="owl" class="on">Owl map</button><button type="button" data-v="pins">Pins</button>
-  </div>
-  <label class="select"><span>Source</span>
-    <select id="source"><option value="all">All</option><option value="x">X</option><option value="tg">Telegram</option></select></label>
-</div>
-
 <div class="main">
   <section class="list" aria-label="Geolocations">
+    <div class="filters">
+      <label class="search"><span class="sr">Search</span>
+        <input type="search" id="q" placeholder="Search text, town, unit, source"></label>
+      <button type="button" class="toggle" id="doubles" aria-pressed="false"><span class="dot red"></span>Only doubles</button>
+      <button type="button" class="toggle" id="archive" aria-pressed="false" title="Also show rows already copied to the sheet">Archive</button>
+    </div>
     <div class="scroll">
       <div class="grid head"><span></span><span>When</span><span>Where</span><span>Front</span><span>Text</span><span>Unit</span><span>Source</span></div>
       <div id="rows"></div>
@@ -53,23 +41,29 @@
     </div>
   </section>
   <aside class="mapwrap" aria-label="Map">
-    <div id="map"></div>
-    <div class="owl" id="owl">
-      <iframe id="owlframe" title="UA Control Map viewer" src="https://foosint.github.io/uacontrolmap-viewer/" allow="fullscreen"></iframe>
-      <div class="shield" id="owlshield" title="Scroll or double-click to zoom on the spot"></div>
-      <button type="button" class="cross" id="owlring" aria-label="Zoom in on the spot" title="Zoom in"></button>
-      <div class="owlbar">
-        <span class="spot-ctl"><button type="button" class="btn" id="owlout" aria-label="Zoom out">−</button><span class="mono small" id="owlzoom">zoom 8</span><button type="button" class="btn" id="owlin" aria-label="Zoom in">+</button>
-        <button type="button" class="btn" id="owlexplore" title="Drag and zoom freely in the viewer">Explore map</button></span>
-        <button type="button" class="btn" id="owlback">Back to spot</button>
+    <div class="maptools">
+      <div class="seg" role="group" aria-label="Map" id="mapmode">
+        <button type="button" data-v="owl" class="on">Owl map</button><button type="button" data-v="pins">Pins</button>
       </div>
+      <span class="spacer"></span>
+      <span class="spot-ctl"><button type="button" class="btn" id="owlout" aria-label="Zoom out">−</button><span class="mono small" id="owlzoom" title="Zoom level">z8</span><button type="button" class="btn" id="owlin" aria-label="Zoom in">+</button>
+        <button type="button" class="btn" id="owlexplore" title="Drag and zoom freely in the viewer">Explore</button></span>
+      <button type="button" class="btn" id="owlback">Back to spot</button>
     </div>
-    <div class="legend">
-      <strong>Distance to front</strong>
-      <div class="chips"><span class="b1">≤ 2 km</span><span class="b2">2–5</span><span class="b3">5–10</span><span class="b4">10–20</span><span class="b0">position</span></div>
-      <div class="chips"><span class="line"></span>frontline (Owl map)</div>
+    <div class="mapbody">
+      <div id="map"></div>
+      <div class="owl" id="owl">
+        <iframe id="owlframe" title="UA Control Map viewer" src="https://foosint.github.io/uacontrolmap-viewer/" allow="fullscreen"></iframe>
+        <div class="shield" id="owlshield" title="Scroll or double-click to zoom on the spot"></div>
+        <button type="button" class="cross" id="owlring" aria-label="Zoom in on the spot" title="Zoom in"></button>
+      </div>
+      <div class="legend">
+        <strong>Distance to front</strong>
+        <div class="chips"><span class="b1">≤ 2 km</span><span class="b2">2–5</span><span class="b3">5–10</span><span class="b4">10–20</span><span class="b0">position</span></div>
+        <div class="chips"><span class="line"></span>frontline (Owl map)</div>
+      </div>
+      <div id="detail" class="detail" hidden></div>
     </div>
-    <div id="detail" class="detail" hidden></div>
   </aside>
 </div>
 
@@ -87,6 +81,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

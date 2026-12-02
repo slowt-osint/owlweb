@@ -2,9 +2,9 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v6 · 02/12 20:35";
+const VERSION = "v7 · 02/12 20:45";
 
-const state = { period: "48h", flag: "all", doubles: false, hideSent: false, source: "all", q: "",
+const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -170,9 +170,9 @@ function owlGo(g, force) {
   owlAt = g.id;
   const day = new URLSearchParams(g.viewer_url.split("#")[1]).get("d");
   $("#owlframe").src = `${VIEWER}?v=${++owlN}#d=${day}&map=${owlZoom}/${g.lat.toFixed(4)}/${g.lon.toFixed(4)}`;
-  $("#owl").classList.add("has-sel");
-  $("#owl").classList.remove("moved");
-  $("#owlzoom").textContent = "zoom " + owlZoom;
+  $(".mapwrap").classList.add("has-sel");
+  $(".mapwrap").classList.remove("moved");
+  $("#owlzoom").textContent = "z" + owlZoom;
 }
 function owlZoomBy(n) {
   const z = Math.max(3, Math.min(17, owlZoom + n));
@@ -184,7 +184,7 @@ let wheelAcc = 0, wheelT;
 $("#owlshield").addEventListener("wheel", (e) => {
   e.preventDefault();
   wheelAcc += e.deltaY < 0 ? 1 : -1;
-  $("#owlzoom").textContent = "zoom " + Math.max(3, Math.min(17, owlZoom + wheelAcc));
+  $("#owlzoom").textContent = "z" + Math.max(3, Math.min(17, owlZoom + wheelAcc));
   clearTimeout(wheelT);
   wheelT = setTimeout(() => { const n = wheelAcc; wheelAcc = 0; owlZoomBy(n); }, 350);
 }, { passive: false });
@@ -192,7 +192,7 @@ $("#owlshield").addEventListener("dblclick", () => owlZoomBy(2));
 $("#owlring").addEventListener("click", () => owlZoomBy(2));
 $("#owlin").addEventListener("click", () => owlZoomBy(1));
 $("#owlout").addEventListener("click", () => owlZoomBy(-1));
-$("#owlexplore").addEventListener("click", () => $("#owl").classList.add("moved"));
+$("#owlexplore").addEventListener("click", () => $(".mapwrap").classList.add("moved"));
 $("#owlback").addEventListener("click", () => owlGo(base && base.byId.get(owlAt), true));
 function setMapMode(m) {
   mapMode = m;
@@ -231,7 +231,7 @@ function rowHtml(g) {
 
 function render() {
   $("#rows").innerHTML = state.items.length ? state.items.map(rowHtml).join("")
-    : '<p class="muted" style="padding:24px 20px">No geolocations for these filters.</p>';
+    : `<p class="muted" style="padding:24px 20px">${state.archive || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Turn on Archive to see rows already copied."}</p>`;
   const n = state.checked.size;
   $("#selcount").textContent = n ? `${n} row${n === 1 ? "" : "s"} selected` : "No rows selected";
   $("#sendbtn").disabled = !n;
@@ -241,12 +241,13 @@ function render() {
 }
 
 async function load() {
-  const p = new URLSearchParams({ period: state.period, flag: state.flag, doubles: state.doubles ? 1 : 0,
-    hide_sent: state.hideSent ? 1 : 0, source: state.source, q: state.q });
+  // Default: only rows still to process (not copied yet). Archive: everything in the export.
+  const p = new URLSearchParams({ period: "all", flag: "all", doubles: state.doubles ? 1 : 0,
+    hide_sent: state.archive ? 0 : 1, source: "all", q: state.q });
   try {
     const d = await api("/api/geos?" + p);
     state.items = d.items;
-    $("#count").textContent = `${d.total} geolocations`;
+    $("#count").textContent = state.archive ? `${d.total} geolocations` : `${d.total} to process`;
     render();
   } catch (e) { toast("Could not load: " + e.message, true); }
 }
@@ -308,18 +309,9 @@ rows.addEventListener("focusout", (e) => {
 });
 
 // filters
-function seg(id, key) {
-  $(id).addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-    state[key] = b.dataset.v; load();
-  });
-}
-seg("#period", "period"); seg("#flag", "flag");
-for (const [id, key] of [["#doubles", "doubles"], ["#hidesent", "hideSent"]]) {
+for (const [id, key] of [["#doubles", "doubles"], ["#archive", "archive"]]) {
   $(id).addEventListener("click", () => { state[key] = !state[key]; $(id).setAttribute("aria-pressed", state[key]); load(); });
 }
-$("#source").addEventListener("change", (e) => { state.source = e.target.value; load(); });
 let qt; $("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; load(); }, 250); });
 
 // ---- detail (short link /p/<id>) -----------------------------------------------------------
