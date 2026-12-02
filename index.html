@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OwlMapper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#8cc2ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="10" r="3"/><circle cx="16" cy="10" r="3"/><path d="M4 6l4 1M20 6l-4 1M12 15v3M6 19c2-1.5 4-2 6-2s4 .5 6 2"/></svg>
+    OwlMapper
+  </a>
+  <span class="test-badge" id="stamp">loading…</span>
+  <span class="spacer"></span>
+  <span class="muted mono" id="count">…</span>
+</header>
+
+<div class="filters">
+  <label class="search"><span class="sr">Search</span>
+    <input type="search" id="q" placeholder="Search text, town, unit, source"></label>
+  <div class="seg" role="group" aria-label="Period" id="period">
+    <button type="button" data-v="today">Today</button><button type="button" data-v="48h" class="on">48 h</button><button type="button" data-v="7d">7 days</button><button type="button" data-v="all">All</button>
+  </div>
+  <div class="seg" role="group" aria-label="Distance to front" id="flag">
+    <button type="button" data-v="all" class="on">All</button><button type="button" data-v="5">≤ 5 km</button><button type="button" data-v="20">≤ 20 km</button><button type="button" data-v="pos">Positions</button>
+  </div>
+  <button type="button" class="toggle" id="doubles" aria-pressed="false"><span class="dot red"></span>Only doubles</button>
+  <button type="button" class="toggle" id="hidesent" aria-pressed="false">Hide copied</button>
+  <label class="select"><span>Source</span>
+    <select id="source"><option value="all">All</option><option value="x">X</option><option value="tg">Telegram</option></select></label>
+</div>
+
+<div class="main">
+  <section class="list" aria-label="Geolocations">
+    <div class="scroll">
+      <div class="grid head"><span></span><span>When</span><span>Where</span><span>Front</span><span>Text</span><span>Unit</span><span>Source</span></div>
+      <div id="rows"></div>
+    </div>
+    <div class="bar">
+      <span id="selcount">No rows selected</span>
+      <span class="spacer"></span>
+      <span class="muted small">Double-click a town or text to edit · copies A–G and the unit</span>
+      <button type="button" class="primary" id="sendbtn" disabled>Copy for production</button>
+    </div>
+  </section>
+  <aside class="mapwrap" aria-label="Map">
+    <div id="map"></div>
+    <div class="legend">
+      <strong>Distance to front</strong>
+      <div class="chips"><span class="b1">≤ 2 km</span><span class="b2">2–5</span><span class="b3">5–10</span><span class="b4">10–20</span><span class="b0">position</span></div>
+      <div class="chips"><span class="line"></span>frontline (Owl map)</div>
+    </div>
+    <div id="detail" class="detail" hidden></div>
+  </aside>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title">Copy for the production sheet</h2>
+    <p class="muted">Nothing is sent. The rows go to your clipboard as A–G plus unit; click cell A of the first empty row in the sheet and paste. Edits and "copied" marks are saved in this browser only.</p>
+    <div class="scroll"><div id="preview"></div></div>
+    <div class="actions">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="button" class="primary" id="confirm">Send</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

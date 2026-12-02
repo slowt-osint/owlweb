@@ -1,0 +1,445 @@
+// OwlMapper web viewer: static GitHub Pages version. Plain JS + Leaflet.
+"use strict";
+
+const state = { period: "48h", flag: "all", doubles: false, hideSent: false, source: "all", q: "",
+                items: [], selected: null, checked: new Set(), units: [], editing: null };
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function band(km) {
+  if (km === null || km === undefined) return ["b0", "position"];
+  const t = km.toFixed(1) + " km";
+  if (km <= 2) return ["b1", t];
+  if (km <= 5) return ["b2", t];
+  if (km <= 10) return ["b3", t];
+  return ["b4", t];
+}
+const flagHtml = (g) => { const [c, t] = band(g.km); return `<span class="flag"><span class="s ${g.side}">${g.side}</span><span class="k ${c}">${t}</span></span>`; };
+
+// ---- data -------------------------------------------------------------------------------
+// Static version for GitHub Pages: reads data/geos.json (made by export_json.py). Edits, units and "copied" marks are kept in this browser only (localStorage).
+// Nothing is sent anywhere: "copy" puts tab-separated rows on the clipboard to paste into a sheet.
+const DATA = window.OWL_DATA || "data/";
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem("owl." + k)) || {}; } catch { return {}; } },
+  set(k, v) { try { localStorage.setItem("owl." + k, JSON.stringify(v)); } catch {} },
+};
+let base = null, baseP = null;
+function loadBase() {
+  if (!baseP) baseP = fetchBase().catch((e) => { baseP = null; throw e; });
+  return baseP;
+}
+async function fetchBase() {
+  {
+    const r = await fetch(DATA + "geos.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error(`geos.json: ${r.status} ${r.statusText}`);
+    base = await r.json();
+    base.byId = new Map(base.items.map((g) => [g.id, g]));
+    const t = new Date(base.generated_at);
+    const age = Math.round((Date.now() - t) / 60000);
+    const stamp = $("#stamp");
+    stamp.textContent = (base.fake ? "TEST · fake data · " : "") + "data " +
+      t.toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    stamp.title = `Exported ${age} min ago · last ${base.days} days`;
+    stamp.classList.toggle("old", age > 60);
+  }
+  return base;
+}
+function withLocal(g) {
+  const ed = store.get("edits")[g.id] || {};
+  const o = { ...g, town: ed.town ?? g.town_orig, text: ed.text ?? g.text_orig,
+              unit: store.get("units")[g.id] || "", sent: !!store.get("sent")[g.id] };
+  o.town_edited = o.town !== o.town_orig;
+  o.text_edited = o.text !== o.text_orig;
+  return o;
+}
+const amsDay = (d) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", day: "2-digit", month: "2-digit" }).format(d);
+function listGeos(q) {
+  let items = base.items.map(withLocal);
+  const now = Date.now(), age = (g) => now - Date.parse(g.iso), H = 3600e3;
+  if (q.period === "today") { const d = amsDay(new Date()); items = items.filter((g) => g.date === d && age(g) < 36 * H); }
+  else if (q.period === "48h") items = items.filter((g) => age(g) <= 48 * H);
+  else if (q.period === "7d") items = items.filter((g) => age(g) <= 7 * 24 * H);
+  if (q.flag === "5") items = items.filter((g) => g.km != null && g.km <= 5);
+  else if (q.flag === "20") items = items.filter((g) => g.km != null);
+  else if (q.flag === "pos") items = items.filter((g) => g.km == null);
+  if (q.doubles === "1") items = items.filter((g) => g.double);
+  if (q.hide_sent === "1") items = items.filter((g) => !g.sent);
+  if (q.source === "x" || q.source === "tg") items = items.filter((g) => g.platform === q.source);
+  const n = (q.q || "").trim().toLowerCase();
+  if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
+  return { items: items.slice(0, 500), total: items.length };
+}
+const tsvCell = (s) => String(s ?? "").replace(/[\t\r\n]+/g, " ");
+async function api(path, body) {
+  await loadBase();
+  const u = new URL(path, "http://x");
+  const q = Object.fromEntries(u.searchParams);
+  let m;
+  if (u.pathname === "/api/geos") return listGeos(q);
+  if ((m = u.pathname.match(/^\/api\/geo\/(\d+)$/))) {
+    const g = base.byId.get(+m[1]);
+    if (!g) throw new Error("not in the exported data (older than " + base.days + " days?)");
+    return withLocal(g);
+  }
+  if (u.pathname === "/api/units") return { units: base.units || [] };
+  if (u.pathname === "/api/frontline") return { line: base.frontline || [] };
+  if (u.pathname === "/api/edit") {
+    const g = base.byId.get(+body.id), e = store.get("edits"), val = String(body.value ?? "").trim();
+    const cur = e[body.id] || {};
+    if (g && val === g[body.field + "_orig"]) delete cur[body.field]; else cur[body.field] = val;
+    if (Object.keys(cur).length) e[body.id] = cur; else delete e[body.id];
+    store.set("edits", e);
+    return { ok: true };
+  }
+  if (u.pathname === "/api/unit") {
+    const s = store.get("units");
+    if (body.unit) s[body.id] = body.unit; else delete s[body.id];
+    store.set("units", s);
+    return { ok: true };
+  }
+  if (u.pathname === "/api/send") {
+    const geos = body.ids.map((id) => base.byId.get(+id)).filter(Boolean).map(withLocal);
+    const tsv = geos.map((g) => [g.date, g.time, g.town, g.geo, g.flag_text, g.text, g.url, g.unit].map(tsvCell).join("\t")).join("\n");
+    await navigator.clipboard.writeText(tsv);
+    const s = store.get("sent"), at = new Date().toISOString();
+    geos.forEach((g) => (s[g.id] = at));
+    store.set("sent", s);
+    return { ok: true, sent: geos.length };
+  }
+  throw new Error("unknown " + u.pathname);
+}
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3500);
+}
+
+// ---- map --------------------------------------------------------------------------------
+const map = L.map("map", { zoomControl: true }).setView([48.6, 36.5], 6);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+  maxZoom: 18, subdomains: "abcd",
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+}).addTo(map);
+const pins = L.layerGroup().addTo(map);
+api("/api/frontline").then((d) => d.line.length && L.polyline(d.line, { color: "#e8743b", weight: 2, dashArray: "6 5" }).addTo(map)).catch(() => {});
+
+function drawPins() {
+  pins.clearLayers();
+  state.items.forEach((g, i) => {
+    const sel = g.id === state.selected;
+    const icon = L.divIcon({ className: "", iconSize: sel ? [34, 34] : [26, 26],
+      html: `<div class="pin${g.double === "same" ? " same" : ""}${sel ? " sel" : ""}">${i + 1}</div>` });
+    L.marker([g.lat, g.lon], { icon, zIndexOffset: sel ? 1000 : 0, title: `${i + 1}: ${g.town}` })
+      .on("click", () => select(g.id, true)).addTo(pins);
+  });
+}
+
+// ---- list -------------------------------------------------------------------------------
+function rowHtml(g) {
+  const cls = ["grid", "row", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
+  const ed = state.editing;
+  const town = ed && ed.id === g.id && ed.field === "town"
+    ? `<label><span class="sr">Edit town</span><input class="edit-in" data-edit="town" value="${esc(g.town)}"></label>`
+    : `<span class="town" data-dbl="town" title="Double-click to edit">${esc(g.town) || '<span class="muted">—</span>'}${g.town_edited ? ' <span class="chip edited">edited</span>' : ""}</span>`;
+  const text = ed && ed.id === g.id && ed.field === "text"
+    ? `<label><span class="sr">Edit text</span><textarea class="edit-in" rows="3" data-edit="text">${esc(g.text)}</textarea></label><span class="hint">Enter saves · Shift+Enter new line · Esc cancels</span>`
+    : `<span class="txt" data-dbl="text" title="Double-click to edit">${esc(g.text)}</span>`;
+  const dbl = g.double === "same" ? `<span class="chip same">Same spot · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a></span>`
+    : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)}</a></span>` : "";
+  const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
+  const opts = ['<option value="">—</option>'].concat(state.units.map((u) => `<option${u === g.unit ? " selected" : ""}>${esc(u)}</option>`)).join("");
+  return `<div class="${cls}" data-id="${g.id}">
+    <label><span class="sr">Select for production</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label>
+    <div class="when"><span>${g.time}</span><span class="d">${g.date}</span></div>
+    <div class="where">${town}<a class="geo" href="${esc(g.viewer_url)}" target="_blank" rel="noopener" title="Open in UA Control Map viewer (map of that day)">${g.geo}</a></div>
+    <div>${flagHtml(g)}</div>
+    <div class="textcell">${text}<div class="chips">${dbl}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button></div></div>
+    <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
+    <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a></div>
+  </div>`;
+}
+
+function render() {
+  $("#rows").innerHTML = state.items.length ? state.items.map(rowHtml).join("")
+    : '<p class="muted" style="padding:24px 20px">No geolocations for these filters.</p>';
+  const n = state.checked.size;
+  $("#selcount").textContent = n ? `${n} row${n === 1 ? "" : "s"} selected` : "No rows selected";
+  $("#sendbtn").disabled = !n;
+  drawPins();
+  const el = state.editing && document.querySelector(`.row[data-id="${state.editing.id}"] [data-edit]`);
+  if (el) { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
+}
+
+async function load() {
+  const p = new URLSearchParams({ period: state.period, flag: state.flag, doubles: state.doubles ? 1 : 0,
+    hide_sent: state.hideSent ? 1 : 0, source: state.source, q: state.q });
+  try {
+    const d = await api("/api/geos?" + p);
+    state.items = d.items;
+    $("#count").textContent = `${d.total} geolocations`;
+    render();
+  } catch (e) { toast("Could not load: " + e.message, true); }
+}
+
+function select(id, scroll) {
+  state.selected = id;
+  render();
+  const g = state.items.find((x) => x.id === id);
+  if (g) map.flyTo([g.lat, g.lon], Math.max(map.getZoom(), 10), { duration: 0.6 });
+  if (scroll) document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+async function saveEdit(id, field, value) {
+  state.editing = null;
+  try { await api("/api/edit", { id, field, value }); } catch (e) { toast("Not saved: " + e.message, true); }
+  await load();
+}
+
+// list events (delegated)
+const rows = $("#rows");
+rows.addEventListener("click", (e) => {
+  const row = e.target.closest(".row"); if (!row) return;
+  const id = +row.dataset.id;
+  const open = e.target.closest("[data-open]");
+  if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
+  const post = e.target.closest("a.post");
+  if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  if (e.target.closest("[data-pencil]")) { state.editing = { id, field: "text" }; return render(); }
+  if (e.target.closest("a, input, select, textarea, label")) return;
+  if (state.selected !== id) select(id, false);
+});
+rows.addEventListener("dblclick", (e) => {
+  const t = e.target.closest("[data-dbl]"); if (!t) return;
+  state.editing = { id: +t.closest(".row").dataset.id, field: t.dataset.dbl };
+  render();
+});
+rows.addEventListener("change", async (e) => {
+  const row = e.target.closest(".row"); if (!row) return;
+  const id = +row.dataset.id;
+  if (e.target.matches("[data-check]")) {
+    e.target.checked ? state.checked.add(id) : state.checked.delete(id);
+    return render();
+  }
+  if (e.target.matches("[data-unit]")) {
+    try { await api("/api/unit", { id, unit: e.target.value }); } catch (err) { toast("Not saved: " + err.message, true); }
+    const g = state.items.find((x) => x.id === id); if (g) g.unit = e.target.value;
+    e.target.classList.toggle("set", !!e.target.value);
+  }
+});
+rows.addEventListener("keydown", (e) => {
+  const el = e.target.closest("[data-edit]"); if (!el) return;
+  if (e.key === "Escape") { state.editing = null; render(); }
+  else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); el.blur(); }
+});
+rows.addEventListener("focusout", (e) => {
+  const el = e.target.closest("[data-edit]"); if (!el || !state.editing) return;
+  saveEdit(+el.closest(".row").dataset.id, el.dataset.edit, el.value);
+});
+
+// filters
+function seg(id, key) {
+  $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    state[key] = b.dataset.v; load();
+  });
+}
+seg("#period", "period"); seg("#flag", "flag");
+for (const [id, key] of [["#doubles", "doubles"], ["#hidesent", "hideSent"]]) {
+  $(id).addEventListener("click", () => { state[key] = !state[key]; $(id).setAttribute("aria-pressed", state[key]); load(); });
+}
+$("#source").addEventListener("change", (e) => { state.source = e.target.value; load(); });
+let qt; $("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; load(); }, 250); });
+
+// ---- detail (short link /p/<id>) -----------------------------------------------------------
+// ---- post previews ------------------------------------------------------------------------
+// Same approach as the UA Control Map viewer: Telegram's official widget; for X the official
+// widget first (often blocked by ad/tracking blockers), else a card built from the FxTwitter API.
+// Post text is only ever inserted with textContent.
+const TG_RE = /^https?:\/\/(?:www\.)?t\.me\/(?:s\/)?([A-Za-z0-9_]{4,64})\/(\d{1,12})(?:[/?#]|$)/i;
+const X_RE = /^https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/(?:i\/web|[A-Za-z0-9_]{1,15})\/status\/(\d{1,25})(?:[/?#]|$)/i;
+function postRef(g) {
+  let m = TG_RE.exec(g.url || "");
+  if (m) return { kind: "tg", post: `${m[1]}/${m[2]}` };
+  m = X_RE.exec(g.url || "");
+  return m ? { kind: "x", id: m[1] } : null;
+}
+const scripts = new Map();
+function loadScript(src) {
+  if (!scripts.has(src)) {
+    scripts.set(src, new Promise((ok, bad) => {
+      const s = document.createElement("script"); s.async = true; s.src = src;
+      s.onload = ok; s.onerror = () => { scripts.delete(src); bad(new Error("script blocked")); };
+      document.head.appendChild(s);
+    }));
+  }
+  return scripts.get(src);
+}
+const within = (p, ms) => Promise.race([p.catch(() => false), new Promise((r) => setTimeout(() => r(false), ms))]);
+const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+function waitIframe(el, ms) {
+  return new Promise((ok) => {
+    const t0 = Date.now();
+    const t = setInterval(() => {
+      if (el.querySelector("iframe")) { clearInterval(t); ok(true); }
+      else if (!el.isConnected || Date.now() - t0 > ms) { clearInterval(t); ok(false); }
+    }, 200);
+  });
+}
+function loadTg(ref, el) {
+  const s = document.createElement("script");
+  s.async = true; s.src = "https://telegram.org/js/telegram-widget.js?22";
+  s.setAttribute("data-telegram-post", ref.post);
+  s.setAttribute("data-width", "100%");
+  s.setAttribute("data-dark", "1");
+  el.appendChild(s);
+  return waitIframe(el, 8000);
+}
+async function loadXOfficial(ref, el) {
+  await loadScript("https://platform.twitter.com/widgets.js");
+  const w = window.twttr && window.twttr.widgets;
+  if (!w) return false;
+  return !!(await w.createTweet(ref.id, el, { theme: "dark", dnt: true, conversation: "none" }));
+}
+async function loadXCard(ref, el, url) {
+  const r = await fetch(`https://api.fxtwitter.com/status/${ref.id}`, { referrerPolicy: "no-referrer" });
+  if (!r.ok) return false;
+  const t = (await r.json()).tweet;
+  if (!t || typeof t.text !== "string") return false;
+  const card = node("div", "xcard");
+  const head = node("div", "xc-head");
+  head.append(node("b", null, (t.author && t.author.name) || ""), node("span", "muted", t.author && t.author.screen_name ? " @" + t.author.screen_name : ""));
+  if (t.created_timestamp) head.append(node("span", "muted mono xc-date", new Date(t.created_timestamp * 1000).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })));
+  card.append(head, node("div", "xc-text", t.text));
+  const imgs = [...((t.media && t.media.photos) || []).map((p) => p.url), ...((t.media && t.media.videos) || []).map((v) => v.thumbnail_url)]
+    .filter((u) => u && /^https:\/\/(pbs|video)\.twimg\.com\//.test(u)).slice(0, 4);
+  if (imgs.length) {
+    const g = node("div", "xc-media");
+    for (const u of imgs) {
+      const a = node("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      const im = node("img"); im.src = u; im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer";
+      im.onerror = () => a.remove();
+      a.append(im); g.append(a);
+    }
+    card.append(g);
+    if (t.media.videos && t.media.videos.length) card.append(node("div", "hint", "Contains video: open on X to play"));
+  }
+  card.append(node("div", "hint", "via FxTwitter"));
+  el.replaceChildren(card);
+  return true;
+}
+async function loadPreview(g, el) {
+  const ref = postRef(g);
+  el.replaceChildren(node("div", "hint", "Loading preview…"));
+  const holder = node("div");
+  let ok = false;
+  try {
+    if (ref && ref.kind === "tg") { el.append(holder); ok = await loadTg(ref, holder); }
+    else if (ref && ref.kind === "x") {
+      let blocked = false;
+      try { blocked = sessionStorage.getItem("owl.xBlocked") === "1"; } catch {}
+      if (!blocked) {
+        el.append(holder);
+        ok = (await within(loadXOfficial(ref, holder), 3500)) && !!holder.querySelector("iframe");
+        if (!ok && !(window.twttr && window.twttr.widgets)) { try { sessionStorage.setItem("owl.xBlocked", "1"); } catch {} }
+      }
+      if (!ok) { holder.replaceChildren(); el.append(holder); ok = await loadXCard(ref, holder, g.url).catch(() => false); }
+    }
+  } catch { ok = false; }
+  el.firstChild && el.firstChild.classList && el.firstChild.classList.contains("hint") && el.firstChild.remove();
+  if (!ok) {
+    const f = node("div", "hint", "Preview unavailable (deleted, private or blocked). ");
+    const a = node("a", null, "Open the post ↗"); a.href = g.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    f.append(a); el.replaceChildren(f);
+  }
+}
+
+async function openDetail(id, push, showPost) {
+  let g;
+  try { g = await api("/api/geo/" + id); } catch (e) { return toast("Not found: /p/" + id, true); }
+  if (push) history.pushState({ id }, "", "#/p/" + id);
+  state.selected = id; render();
+  map.flyTo([g.lat, g.lon], 14, { duration: 0.8 });
+  const link = `${location.origin}${location.pathname}#/p/${g.id}`;
+  const dbl = g.double === "same" ? `Same spot as <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 72 h).`
+    : g.double === "near" ? `${g.double_with.meters} m from <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 24 h).`
+    : "No same spot in 72 h, nothing within 200 m in 24 h.";
+  const emb = postRef(g);
+  const postBox = showPost && emb ? `
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;align-items:center;gap:8px"><span class="label">Post</span><span class="spacer"></span><a href="${esc(g.url)}" target="_blank" rel="noopener">Open on ${emb.kind === "tg" ? "Telegram" : "X"} ↗</a></div>
+      <div class="preview" id="preview-box"></div>
+    </div>` : "";
+  const d = $("#detail");
+  d.innerHTML = `
+    <button type="button" class="btn close" data-close>Close</button>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${flagHtml(g)}<span class="muted">${esc(g.flag_text)}</span></div>
+      <h2>${esc(g.town) || "—"}</h2>
+      <span class="mono muted">${g.date} · ${g.time} (Amsterdam)</span>
+    </div>${postBox}
+    <div class="box"><span class="label">Geolocation</span><span class="mono" style="font-size:16px">${g.geo}</span>
+      <div class="btnrow"><a class="btn blue" href="${esc(g.viewer_url)}" target="_blank" rel="noopener">UA Control Map ↗</a>
+      <a class="btn" href="${esc(g.maps_url)}" target="_blank" rel="noopener">My Maps ↗</a>
+      <button type="button" class="btn" data-copy="${esc(g.geo)}">Copy coordinates</button></div></div>
+    <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Text <span class="chip lang">${esc(g.lang)}${g.lang && g.lang !== "en" ? " → en · " + esc(g.translated_by) : ""}</span></span>
+      <p style="margin:0;font-size:15px;line-height:1.5">${esc(g.text)}</p>
+      ${g.original !== g.text ? `<p style="margin:0;line-height:1.5" class="muted">${esc(g.original)}</p>` : ""}</div>
+    ${g.units_ai.length || g.unit ? `<div style="display:flex;flex-direction:column;gap:8px"><span class="label">Units</span><div class="chips">${g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("")}${g.unit ? `<span class="chip edited">chosen: ${esc(g.unit)}</span>` : ""}</div></div>` : ""}
+    <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Doubles</span><span>${dbl}</span></div>
+    <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Source</span><div class="btnrow"><a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="plat">${esc(g.platform)}</span> ${esc(g.short)} ↗</a>${!showPost && emb ? `<button type="button" class="btn" data-showpost="${g.id}">Show post here</button>` : ""}</div></div>
+    <div class="box"><span class="mono">${esc(link)}</span><div class="btnrow"><button type="button" class="btn" data-copy="${esc(link)}">Copy short link</button>
+      <button type="button" class="btn" data-sendone="${g.id}">Copy this row for production</button></div></div>`;
+  d.hidden = false;
+  const pb = document.getElementById("preview-box");
+  if (pb) loadPreview(g, pb);
+}
+function closeDetail(push) {
+  $("#detail").hidden = true;
+  if (push && location.hash) history.pushState({}, "", location.pathname + location.search);
+}
+$("#detail").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-close]")) return closeDetail(true);
+  const o = e.target.closest("[data-open]"); if (o) { e.preventDefault(); return openDetail(+o.dataset.open, true); }
+  const c = e.target.closest("[data-copy]");
+  if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast("Copied"); } catch { toast("Copy failed", true); } return; }
+  const sp = e.target.closest("[data-showpost]"); if (sp) return openDetail(+sp.dataset.showpost, false, true);
+  const s = e.target.closest("[data-sendone]"); if (s) openSend([+s.dataset.sendone]);
+});
+window.addEventListener("popstate", () => {
+  const m = location.hash.match(/^#\/p\/(\d+)$/);
+  m ? openDetail(+m[1], false) : closeDetail(false);
+});
+
+// ---- send to production -------------------------------------------------------------------
+let sendIds = [];
+async function openSend(ids) {
+  sendIds = ids;
+  const geos = await Promise.all(ids.map((id) => api("/api/geo/" + id)));
+  $("#modal-title").textContent = `Copy ${geos.length} row${geos.length === 1 ? "" : "s"} for the production sheet`;
+  $("#preview").innerHTML = `<div class="prev head"><span>A date</span><span>B time</span><span>C location</span><span>D geolocation</span><span>E flag</span><span>F text</span><span>G link</span><span>unit</span></div>` +
+    geos.map((g) => `<div class="prev ${g.double}"><span class="mono">${g.date}</span><span class="mono">${g.time}</span><span>${esc(g.town)}</span><span class="mono">${g.geo}</span><span>${esc(g.flag_text)}</span><span>${esc(g.text)}</span><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.short)}</a><span>${esc(g.unit) || '<span class="muted">—</span>'}</span></div>`).join("");
+  $("#confirm").textContent = `Copy ${geos.length}`;
+  $("#modal").hidden = false;
+  $("#confirm").focus();
+}
+$("#sendbtn").addEventListener("click", () => openSend([...state.checked]));
+$("#cancel").addEventListener("click", () => ($("#modal").hidden = true));
+$("#modal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#modal").hidden = true; });
+$("#confirm").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/send", { ids: sendIds });
+    $("#modal").hidden = true;
+    sendIds.forEach((id) => state.checked.delete(id));
+    toast(`${r.sent} row${r.sent === 1 ? "" : "s"} copied: paste into the sheet`);
+    load();
+  } catch (e) { toast("Copy failed: " + e.message, true); }
+});
+
+// ---- start -------------------------------------------------------------------------------
+(async () => {
+  try { state.units = (await api("/api/units")).units; } catch (e) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + e.message, true); }
+  await load();
+  const m = location.hash.match(/^#\/p\/(\d+)$/);
+  if (m) openDetail(+m[1], false);
+})();
