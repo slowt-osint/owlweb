@@ -116,3 +116,12 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .toast.err{background:#2a1a1a;border-color:#6b2a25;color:#ffb7ae}
 @media (max-width:900px){.list{max-height:none}.mapwrap{min-height:420px}}
 .test-badge.old{background:#4a2020;color:#ffb3b3}
+
+/* embedded UA Control Map viewer */
+.owl{position:absolute;inset:0;z-index:450;display:none;background:#0c1014}
+.mapwrap.mode-owl .owl{display:block}
+.mapwrap.mode-owl .legend{display:none}
+.mapwrap.mode-owl .leaflet-control-container{display:none}
+.owl iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.owl .cross{display:none;position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid #ff4d4d;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 2px rgba(0,0,0,.35);pointer-events:none}
+.owl.has-sel .cross{display:block}

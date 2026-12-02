@@ -116,10 +116,25 @@ function toast(msg, err) {
 
 // ---- map --------------------------------------------------------------------------------
 const map = L.map("map", { zoomControl: true }).setView([48.6, 36.5], 6);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-  maxZoom: 18, subdomains: "abcd",
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-}).addTo(map);
+// Basemaps that work without an API key (CARTO now asks for one outside localhost).
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+const bases = {
+  "Dark": L.layerGroup([
+    L.tileLayer(ESRI + "Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, attribution: "Tiles &copy; Esri" }),
+    L.tileLayer(ESRI + "Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16 }),
+  ]),
+  "Satellite": L.layerGroup([
+    L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" }),
+    L.tileLayer(ESRI + "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }),
+  ]),
+  "Streets": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }),
+};
+let baseName = "Dark";
+try { if (bases[localStorage.getItem("owl.base")]) baseName = localStorage.getItem("owl.base"); } catch {}
+bases[baseName].addTo(map);
+L.control.layers(bases, null, { position: "topright" }).addTo(map);
+map.on("baselayerchange", (e) => { try { localStorage.setItem("owl.base", e.name); } catch {} });
 const pins = L.layerGroup().addTo(map);
 api("/api/frontline").then((d) => d.line.length && L.polyline(d.line, { color: "#e8743b", weight: 2, dashArray: "6 5" }).addTo(map)).catch(() => {});
 
@@ -133,6 +148,28 @@ function drawPins() {
       .on("click", () => select(g.id, true)).addTo(pins);
   });
 }
+
+// ---- friend's UA Control Map viewer, embedded ---------------------------------------------
+// The viewer reads its #d=<day>&map=<zoom>/<lat>/<lon> only when it loads, so moving it to another
+// spot means reloading the frame (the ?v= counter forces that). The red ring marks the centre = the spot.
+const VIEWER = "https://foosint.github.io/uacontrolmap-viewer/";
+let mapMode = "owl", owlAt = null, owlN = 0;
+try { if (localStorage.getItem("owl.mapmode") === "pins") mapMode = "pins"; } catch {}
+function owlGo(g) {
+  if (!g || owlAt === g.id) return;
+  owlAt = g.id;
+  $("#owlframe").src = `${VIEWER}?v=${++owlN}#${g.viewer_url.split("#")[1]}`;
+  $("#owl").classList.add("has-sel");
+}
+function setMapMode(m) {
+  mapMode = m;
+  try { localStorage.setItem("owl.mapmode", m); } catch {}
+  $(".mapwrap").classList.toggle("mode-owl", m === "owl");
+  document.querySelectorAll("#mapmode button").forEach((b) => b.classList.toggle("on", b.dataset.v === m));
+  if (m === "pins") setTimeout(() => map.invalidateSize(), 0);
+  else owlGo(state.items.find((x) => x.id === state.selected));
+}
+$("#mapmode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMapMode(b.dataset.v); });
 
 // ---- list -------------------------------------------------------------------------------
 function rowHtml(g) {
@@ -186,6 +223,7 @@ function select(id, scroll) {
   render();
   const g = state.items.find((x) => x.id === id);
   if (g) map.flyTo([g.lat, g.lon], Math.max(map.getZoom(), 10), { duration: 0.6 });
+  if (g && mapMode === "owl") owlGo(g);
   if (scroll) document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
@@ -360,6 +398,7 @@ async function openDetail(id, push, showPost) {
   if (push) history.pushState({ id }, "", "#/p/" + id);
   state.selected = id; render();
   map.flyTo([g.lat, g.lon], 14, { duration: 0.8 });
+  if (mapMode === "owl") owlGo(g);
   const link = `${location.origin}${location.pathname}#/p/${g.id}`;
   const dbl = g.double === "same" ? `Same spot as <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 72 h).`
     : g.double === "near" ? `${g.double_with.meters} m from <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 24 h).`
@@ -391,11 +430,13 @@ async function openDetail(id, push, showPost) {
     <div class="box"><span class="mono">${esc(link)}</span><div class="btnrow"><button type="button" class="btn" data-copy="${esc(link)}">Copy short link</button>
       <button type="button" class="btn" data-sendone="${g.id}">Copy this row for production</button></div></div>`;
   d.hidden = false;
+  $(".mapwrap").classList.add("detail-open");
   const pb = document.getElementById("preview-box");
   if (pb) loadPreview(g, pb);
 }
 function closeDetail(push) {
   $("#detail").hidden = true;
+  $(".mapwrap").classList.remove("detail-open");
   if (push && location.hash) history.pushState({}, "", location.pathname + location.search);
 }
 $("#detail").addEventListener("click", async (e) => {
@@ -438,6 +479,7 @@ $("#confirm").addEventListener("click", async () => {
 
 // ---- start -------------------------------------------------------------------------------
 (async () => {
+  setMapMode(mapMode);
   try { state.units = (await api("/api/units")).units; } catch (e) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + e.message, true); }
   await load();
   const m = location.hash.match(/^#\/p\/(\d+)$/);
