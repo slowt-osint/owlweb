@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v4 · 02/12 20:20";
+const VERSION = "v5 · 02/12 20:25";
 
 const state = { period: "48h", flag: "all", doubles: false, hideSent: false, source: "all", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -159,13 +159,20 @@ const VIEWER = "https://foosint.github.io/uacontrolmap-viewer/";
 const VIEWER_ZOOM = 8;  // zoom level when an item is clicked
 let mapMode = "owl", owlAt = null, owlN = 0;
 try { if (localStorage.getItem("owl.mapmode") === "pins") mapMode = "pins"; } catch {}
-function owlGo(g) {
-  if (!g || owlAt === g.id) return;
+// The ring is an overlay at the frame's centre, not part of the viewer: once the mouse goes onto the
+// viewer (zoom/pan there moves the map), hide it and offer "Back to spot", which reloads at the spot.
+function owlGo(g, force) {
+  if (!g || (owlAt === g.id && !force)) return;
   owlAt = g.id;
   const day = new URLSearchParams(g.viewer_url.split("#")[1]).get("d");
   $("#owlframe").src = `${VIEWER}?v=${++owlN}#d=${day}&map=${VIEWER_ZOOM}/${g.lat.toFixed(4)}/${g.lon.toFixed(4)}`;
   $("#owl").classList.add("has-sel");
+  $("#owl").classList.remove("moved");
 }
+$("#owl").addEventListener("mouseenter", () => { if (owlAt !== null) $("#owl").classList.add("moved"); });
+$("#owlback").addEventListener("click", () => owlGo(base && base.byId.get(owlAt), true));
+// after "Back to spot" the mouse is still inside the frame: moving from the button onto the viewer counts too
+$("#owlback").addEventListener("mouseleave", (e) => { if (e.relatedTarget === $("#owlframe")) $("#owl").classList.add("moved"); });
 function setMapMode(m) {
   mapMode = m;
   try { localStorage.setItem("owl.mapmode", m); } catch {}
