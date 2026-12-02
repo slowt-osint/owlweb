@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v9 · 02/12 21:05";
+const VERSION = "v10 · 02/12 21:10";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -111,7 +111,8 @@ async function api(path, body) {
   if (u.pathname === "/api/edit") {
     const g = base.byId.get(+body.id), e = store.get("edits"), val = String(body.value ?? "").trim();
     const cur = e[body.id] || {};
-    const same = body.field === "flag" ? (!val || (g && g.km == null && g.side === val)) : (g && val === g[body.field + "_orig"]);
+    // flag: an explicit RU/UA is always kept (also when it equals the computed one: it counts as checked)
+    const same = body.field === "flag" ? !val : (g && val === g[body.field + "_orig"]);
     if (same) delete cur[body.field]; else cur[body.field] = val;
     if (Object.keys(cur).length) e[body.id] = cur; else delete e[body.id];
     store.set("edits", e);
