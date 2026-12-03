@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v16 · 02/12 22:05";
+const VERSION = "v17 · 03/12 08:40";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -63,6 +63,7 @@ function withLocal(g) {
   o.children = Object.keys(merged).filter((k) => +merged[k] === g.id).map(Number);
   o.extra = store.get("sources")[g.id] || [];
   o.links = [g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra];
+  o.in_sheet = sheet.match.get(g.id) || null;
   o.town_edited = o.town !== o.town_orig;
   o.text_edited = o.text !== o.text_orig;
   return o;
@@ -267,7 +268,7 @@ function srcExtra(g) {
   return kids + extra + add;
 }
 function rowHtml(g) {
-  const cls = ["grid", "row", g.dismissed || g.merged_into ? "sent" : "", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
+  const cls = ["grid", "row", g.dismissed || g.merged_into ? "sent" : "", g.in_sheet ? "insheet" : "", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
   const ed = state.editing;
   const town = ed && ed.id === g.id && ed.field === "town"
     ? `<label><span class="sr">Edit town</span><input class="edit-in" data-edit="town" value="${esc(g.town)}"></label>`
@@ -279,6 +280,7 @@ function rowHtml(g) {
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)}</a></span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
+  const inSheet = g.in_sheet ? `<span class="chip insheet" title="Production sheet row ${g.in_sheet.row}: ${esc(g.in_sheet.how)}">in sheet · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
@@ -288,7 +290,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -600,6 +602,110 @@ async function fetchFirst(urls) {
   }
   throw new Error("not found");
 }
+// ---- production sheet check -------------------------------------------------------------
+// Reads the production sheet read-only through Google's public "gviz" endpoint (works only when the
+// sheet is shared as "anyone with the link can view"). The link is stored in this browser, not in the
+// public code. A row counts as "in sheet" when the sheet has the same post link, or a geolocation
+// within SHEET_METERS on the same or next/previous day.
+const SHEET_METERS = 50;
+const sheet = { cfg: null, rows: [], match: new Map(), at: null, error: null };
+try { sheet.cfg = JSON.parse(localStorage.getItem("owl.sheet")) || null; } catch {}
+const sheetId = (link) => (/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(link || "") || [])[1] || null;
+function linkKey(url) {
+  const m = /(?:x|twitter|vxtwitter|fxtwitter|fixupx)\.com\/[^/]+\/status\/(\d+)/i.exec(url) || /\/status\/(\d{10,})/.exec(url);
+  if (m) return "x:" + m[1];
+  const t = /t\.me\/(?:s\/)?([A-Za-z0-9_]+)\/(\d+)/i.exec(url);
+  if (t) return "tg:" + t[1].toLowerCase() + "/" + t[2];
+  return url.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/$/, "");
+}
+function gviz(id, tab, query) {
+  return new Promise((ok, bad) => {
+    const cb = "__owlSheet" + Date.now();
+    const s = document.createElement("script");
+    const done = (fn, v) => { clearTimeout(t); delete window[cb]; s.remove(); fn(v); };
+    const t = setTimeout(() => done(bad, new Error("no answer from Google (is the sheet shared as 'anyone with the link'?)")), 20000);
+    window[cb] = (r) => r && r.status === "ok" ? done(ok, r.table) : done(bad, new Error((r && r.errors && r.errors[0] && (r.errors[0].detailed_message || r.errors[0].message)) || "sheet error"));
+    s.onerror = () => done(bad, new Error("could not load the sheet"));
+    s.src = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=responseHandler:${cb}&headers=1&sheet=${encodeURIComponent(tab)}&tq=${encodeURIComponent(query)}`;
+    document.head.appendChild(s);
+  });
+}
+const cellText = (c) => (c == null ? "" : String(c.f ?? c.v ?? ""));
+function dayNum(ddmm, refYear) {
+  const m = /^(\d{1,2})\/(\d{1,2})/.exec(ddmm || ""); if (!m) return null;
+  return Date.UTC(refYear, +m[2] - 1, +m[1]) / 864e5;
+}
+function matchSheet() {
+  sheet.match = new Map();
+  if (!base || !sheet.rows.length) return;
+  const byLink = new Map();
+  for (const r of sheet.rows) for (const k of r.keys) if (!byLink.has(k)) byLink.set(k, r);
+  const merged = store.get("merged"), extra = store.get("sources");
+  for (const g of base.items) {
+    const own = [g.url, ...Object.keys(merged).filter((k) => +merged[k] === g.id).map((c) => base.byId.get(+c)?.url), ...(extra[g.id] || [])].filter(Boolean);
+    let hit = null;
+    for (const u of own) { const r = byLink.get(linkKey(u)); if (r) { hit = { ...r, how: "same post link" }; break; } }
+    if (!hit) {
+      const year = new Date(g.iso).getFullYear(), d0 = dayNum(g.date, year);
+      let best = null;
+      for (const r of sheet.rows) {
+        if (r.lat == null || Math.abs(r.lat - g.lat) > 0.001 || Math.abs(r.lon - g.lon) > 0.0015) continue;
+        const d = dayNum(r.date, year);
+        if (d0 == null || d == null || Math.abs(d - d0) > 1) continue;
+        const m = Math.round(Math.hypot((r.lon - g.lon) * 111320 * Math.cos(g.lat * Math.PI / 180), (r.lat - g.lat) * 110570));
+        if (m <= SHEET_METERS && (!best || m < best.m)) best = { ...r, m };
+      }
+      if (best) hit = { ...best, how: best.m < 2 ? "same geolocation" : `geolocation ${best.m} m away` };
+    }
+    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row });
+  }
+}
+function sheetBtn() {
+  const b = $("#sheetbtn");
+  b.className = "statusbtn" + (sheet.error ? " bad" : sheet.rows.length ? " ok" : "");
+  b.title = !sheet.cfg ? "Set the production sheet to see which rows are already in it"
+    : sheet.error ? "Sheet: " + sheet.error
+    : `${sheet.rows.length} sheet rows read at ${sheet.at ? sheet.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "?"} · ${sheet.match.size} of the exported rows are in it`;
+}
+async function loadSheet() {
+  sheet.error = null;
+  const id = sheet.cfg && sheetId(sheet.cfg.link);
+  if (!id) { sheet.rows = []; matchSheet(); sheetBtn(); return; }
+  try {
+    const t = await gviz(id, sheet.cfg.tab || "Logs 2023-2026", "select A, B, C, D, G where D is not null");
+    sheet.rows = t.rows.map((r, i) => {
+      const [a, b, c, d, g] = r.c.map(cellText);
+      const m = /(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)/.exec(d);
+      return { row: i + 2, date: a, time: b, town: c, lat: m ? +m[1] : null, lon: m ? +m[2] : null,
+               keys: (g.match(/https?:\/\/\S+/g) || []).map(linkKey) };
+    });
+    sheet.at = new Date();
+  } catch (e) { sheet.error = e.message; }
+  await loadBase().catch(() => {});
+  matchSheet(); sheetBtn();
+  if (state.items.length) load();
+}
+function openSheetSettings() {
+  $("#sheet-link").value = (sheet.cfg && sheet.cfg.link) || "";
+  $("#sheet-tab").value = (sheet.cfg && sheet.cfg.tab) || "Logs 2023-2026";
+  $("#sheet-info").textContent = sheet.error ? "Last check: " + sheet.error
+    : sheet.rows.length ? `Last check: ${sheet.rows.length} rows with a geolocation, ${sheet.match.size} matches.` : "";
+  $("#sheetmodal").hidden = false; $("#sheet-link").focus();
+}
+$("#sheetbtn").addEventListener("click", openSheetSettings);
+$("#sheet-cancel").addEventListener("click", () => ($("#sheetmodal").hidden = true));
+$("#sheetmodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#sheetmodal").hidden = true; });
+$("#sheet-save").addEventListener("click", () => {
+  const link = $("#sheet-link").value.trim(), tab = $("#sheet-tab").value.trim() || "Logs 2023-2026";
+  if (link && !sheetId(link)) return toast("That is not a Google Sheets link", true);
+  sheet.cfg = link ? { link, tab } : null;
+  try { link ? localStorage.setItem("owl.sheet", JSON.stringify(sheet.cfg)) : localStorage.removeItem("owl.sheet"); } catch {}
+  $("#sheetmodal").hidden = true;
+  toast(link ? "Checking the sheet…" : "Sheet check off");
+  loadSheet();
+});
+loadSheet(); setInterval(loadSheet, 5 * 60000);
+
 // ---- status button: green = all good, red = a problem or no update for 40+ min ------------
 async function loadStatus() {
   const b = $("#statusbtn");
