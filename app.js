@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v39 · 03/12 11:30";
+const VERSION = "v40 · 03/12 11:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -466,24 +466,33 @@ const pins = L.layerGroup().addTo(map);
 api("/api/frontline").then((d) => d.line.length && L.polyline(d.line, { color: "#e8743b", weight: 2, dashArray: "6 5" }).addTo(map)).catch(() => {});
 
 const dotRenderer = L.canvas({ padding: 0.5 });
+const pinById = new Map();
+const dotStyle = (g, sel) => ({ radius: sel ? 8 : 4, weight: sel ? 3 : 1, color: sel ? "#fff" : "#0b0e12",
+  fillColor: g.side === "RU" ? "#e8743b" : g.side === "UA" ? "#4a90e2" : "#9aa4b2", fillOpacity: 0.9 });
+const pinIcon = (g, i, sel) => L.divIcon({ className: "", iconSize: sel ? [34, 34] : [26, 26],
+  html: `<div class="pin${g.double === "same" ? " same" : ""}${sel ? " sel" : ""}">${i + 1}</div>` });
 function drawPins() {
-  pins.clearLayers();
-  if (state.view === "sheet") {   // up to ~2,000 sheet rows: light dots instead of numbered pins
+  pins.clearLayers(); pinById.clear();
+  if (state.view === "sheet") {   // up to ~2,000 sheet rows: light dots on a canvas instead of numbered pins
     state.items.forEach((g) => {
-      const sel = g.id === state.selected;
-      L.circleMarker([g.lat, g.lon], { renderer: dotRenderer, radius: sel ? 8 : 4, weight: sel ? 3 : 1,
-        color: sel ? "#fff" : "#0b0e12", fillColor: g.side === "RU" ? "#e8743b" : g.side === "UA" ? "#4a90e2" : "#9aa4b2", fillOpacity: 0.9 })
+      const m = L.circleMarker([g.lat, g.lon], { renderer: dotRenderer, ...dotStyle(g, g.id === state.selected) })
         .bindTooltip(`${g.date} ${g.time} · ${g.town}`).on("click", () => select(g.id, true)).addTo(pins);
+      pinById.set(g.id, { m, g });
     });
     return;
   }
-  state.items.forEach((g, i) => {
+  shownItems().forEach((g, i) => {
     const sel = g.id === state.selected;
-    const icon = L.divIcon({ className: "", iconSize: sel ? [34, 34] : [26, 26],
-      html: `<div class="pin${g.double === "same" ? " same" : ""}${sel ? " sel" : ""}">${i + 1}</div>` });
-    L.marker([g.lat, g.lon], { icon, zIndexOffset: sel ? 1000 : 0, title: `${i + 1}: ${g.town}` })
+    const m = L.marker([g.lat, g.lon], { icon: pinIcon(g, i, sel), zIndexOffset: sel ? 1000 : 0, title: `${i + 1}: ${g.town}` })
       .on("click", () => select(g.id, true)).addTo(pins);
+    pinById.set(g.id, { m, g, i });
   });
+}
+function updatePin(id) {
+  const p = pinById.get(id); if (!p) return;
+  const sel = id === state.selected;
+  if (p.m.setStyle) p.m.setStyle(dotStyle(p.g, sel));
+  else { p.m.setIcon(pinIcon(p.g, p.i, sel)); p.m.setZIndexOffset(sel ? 1000 : 0); }
 }
 
 // ---- friend's UA Control Map viewer, embedded ---------------------------------------------
@@ -499,12 +508,20 @@ try { if (localStorage.getItem("owl.mapmode") === "pins") mapMode = "pins"; } ca
 // dragging moves the map under it); "Back to spot" puts it back.
 let owlZoom = VIEWER_ZOOM;
 const findGeo = (id) => state.items.find((x) => x.id === id) || (base && base.byId.get(id));
+// A new iframe element per move: the old map is thrown away completely (navigating the same frame kept
+// old copies in the browser's history). In Pins mode the frame is emptied, so the viewer uses no memory.
+function setFrame(url) {
+  const old = $("#owlframe"), f = document.createElement("iframe");
+  f.id = "owlframe"; f.title = "UA Control Map viewer"; f.allow = "fullscreen";
+  if (url) f.src = url;
+  old.replaceWith(f);
+}
 function owlGo(g, force) {
   if (!g || (owlAt === g.id && !force)) return;
   if (owlAt !== g.id) owlZoom = VIEWER_ZOOM;
   owlAt = g.id;
   const day = new URLSearchParams(g.viewer_url.split("#")[1]).get("d");
-  $("#owlframe").src = `${VIEWER}?v=${++owlN}#d=${day}&map=${owlZoom}/${g.lat.toFixed(4)}/${g.lon.toFixed(4)}`;
+  setFrame(`${VIEWER}?v=${++owlN}#d=${day}&map=${owlZoom}/${g.lat.toFixed(4)}/${g.lon.toFixed(4)}`);
   $(".mapwrap").classList.add("has-sel");
   $(".mapwrap").classList.remove("moved");
   $("#owlzoom").textContent = "z" + owlZoom;
@@ -534,8 +551,8 @@ function setMapMode(m) {
   try { localStorage.setItem("owl.mapmode", m); } catch {}
   $(".mapwrap").classList.toggle("mode-owl", m === "owl");
   document.querySelectorAll("#mapmode button").forEach((b) => b.classList.toggle("on", b.dataset.v === m));
-  if (m === "pins") setTimeout(() => map.invalidateSize(), 0);
-  else owlGo(state.items.find((x) => x.id === state.selected));
+  if (m === "pins") { setFrame(null); owlAt = null; $(".mapwrap").classList.remove("has-sel"); drawPins(); setTimeout(() => map.invalidateSize(), 0); }
+  else { const g = state.items.find((x) => x.id === state.selected); if (g) owlGo(g); else if (!$("#owlframe").src) setFrame(VIEWER); }
 }
 $("#mapmode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMapMode(b.dataset.v); });
 
@@ -582,11 +599,22 @@ function rowHtml(g) {
   </div>`;
 }
 
+const PAGE = 150;
+state.limit = PAGE;
+const shownItems = () => state.view === "sheet" ? state.items : state.items.slice(0, state.limit);
+function rowFor(g) { return g.sheet ? sheetRowHtml(g) : rowHtml(g); }
+function rerenderRow(id) {
+  const el = document.querySelector(`.row[data-id="${id}"]`), g = state.items.find((x) => x.id === id);
+  if (el && g) el.outerHTML = rowFor(g);
+}
 function render() {
   const empty = state.view === "sheet"
     ? (sheet.error ? "Could not read the sheet: " + esc(sheet.error) : state.q ? "No sheet rows match." : sheet.loading ? "Reading the sheet…" : "No copy of the sheet yet: Sheet button (top right) → Refresh from Google.")
     : state.view === "archive" || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Archive shows everything, also what's already in the sheet.";
-  $("#rows").innerHTML = state.items.length ? state.items.map((g) => g.sheet ? sheetRowHtml(g) : rowHtml(g)).join("")
+  const shown = state.view === "sheet" ? state.items.slice(0, state.limit) : shownItems();
+  const more = state.items.length - shown.length;
+  $("#rows").innerHTML = state.items.length ? shown.map(rowFor).join("") +
+      (more > 0 ? `<button type="button" class="btn more" id="morebtn">Show ${Math.min(PAGE, more)} more (${more} left)</button>` : "")
     : `<p class="muted" style="padding:24px 20px">${empty}</p>`;
   const n = state.checked.size;
   $("#selcount").textContent = n ? `${n} row${n === 1 ? "" : "s"} selected` : "No rows selected";
@@ -642,8 +670,10 @@ async function load() {
 }
 
 function select(id, scroll) {
+  const prev = state.selected;
   state.selected = id;
-  render();
+  if (state.editing) render();
+  else { rerenderRow(prev); rerenderRow(id); updatePin(prev); updatePin(id); }
   const g = state.items.find((x) => x.id === id);
   if (g) map.flyTo([g.lat, g.lon], Math.max(map.getZoom(), 10), { duration: 0.6 });
   if (g && mapMode === "owl") owlGo(g);
@@ -737,15 +767,16 @@ rows.addEventListener("focusout", (e) => {
 });
 
 // filters
-$("#doubles").addEventListener("click", () => { state.doubles = !state.doubles; $("#doubles").setAttribute("aria-pressed", state.doubles); load(); });
+$("#rows").addEventListener("click", (e) => { if (e.target.closest("#morebtn")) { state.limit += PAGE; render(); } });
+$("#doubles").addEventListener("click", () => { state.limit = PAGE; state.doubles = !state.doubles; $("#doubles").setAttribute("aria-pressed", state.doubles); load(); });
 $("#view").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   $("#view").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-  state.view = b.dataset.v; state.checked.clear(); state.selected = null;
+  state.view = b.dataset.v; state.checked.clear(); state.selected = null; state.limit = PAGE;
   $("#doubles").disabled = state.view === "sheet";
   load();
 });
-let qt; $("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; load(); }, 250); });
+let qt; $("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; state.limit = PAGE; load(); }, 250); });
 
 // ---- detail (short link /p/<id>) -----------------------------------------------------------
 // ---- post previews ------------------------------------------------------------------------
@@ -894,6 +925,7 @@ async function openDetail(id, push, showPost, previewUrl) {
 }
 function closeDetail(push) {
   $("#detail").hidden = true;
+  $("#detail").replaceChildren();
   $(".mapwrap").classList.remove("detail-open");
   if (push && location.hash) history.pushState({}, "", location.pathname + location.search);
 }

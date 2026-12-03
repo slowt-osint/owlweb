@@ -201,3 +201,4 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .startbtn[hidden]{display:none}
 .chip.mapref{text-decoration:none}
 .chip.mapref:hover{color:var(--text)}
+.btn.more{display:block;margin:14px auto 22px;height:38px;padding:0 18px}
