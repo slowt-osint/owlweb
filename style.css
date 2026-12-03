@@ -177,3 +177,11 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 #doubles:disabled{opacity:.4;cursor:default}
 .chip[data-sheetrow]{cursor:pointer}
 .chip[data-sheetrow]:hover{filter:brightness(1.25)}
+/* wide screens: the app fills the window exactly; only the list scrolls (no page scrollbars) */
+@media (min-width:901px){
+  body{height:100vh;overflow:hidden}
+  .main{flex-wrap:nowrap;overflow:hidden}
+  .list{max-height:none}
+  .mapwrap{min-height:0;min-width:320px}
+  .mapbody{min-height:0}
+}
