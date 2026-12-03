@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <header class="top">
@@ -20,7 +20,7 @@
   <span class="spacer"></span>
   <span class="muted mono" id="count">…</span>
   <button type="button" class="statusbtn" id="syncbtn" title="Shared storage"><span class="sdot"></span><span class="lbl">Local</span></button>
-  <button type="button" class="statusbtn" id="sheetbtn" title="Production sheet check"><span class="sdot"></span>Sheet</button>
+  <button type="button" class="statusbtn" id="sheetbtn" title="Production sheet"><span class="sdot"></span><span class="lbl">Sheet</span></button>
   <a class="statusbtn" id="statusbtn" href="status/" title="ProDesk status"><span class="sdot"></span>Status</a>
 </header>
 
@@ -88,12 +88,12 @@
 <div id="sheetmodal" class="modal" hidden>
   <div class="dialog small" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <h2 id="sheet-title">Production sheet check</h2>
-    <p class="muted">"in sheet": the sheet has the same post link. "spot in sheet": another post, but the sheet has a geolocation within 50 m on the same day (±1). Only the current map layer is read (column I = C); the Sheet view lists those rows. The sheet is only read, and only works when it's shared as "anyone with the link can view". The link is saved in this browser only.</p>
+    <p class="muted">"in sheet": the sheet has the same post link. "spot in sheet": another post, but the sheet has a geolocation within 50 m on the same day (±1). Only the current map layer is read (column I = C), and only when you click Refresh; the copy is shared via GitHub (if connected) so other devices don't need Google. The Sheet view lists those rows. The sheet is only read, and only works when it's shared as "anyone with the link can view". The link is saved in this browser only.</p>
     <label class="field"><span>Sheet link</span><input id="sheet-link" type="url" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
     <label class="field"><span>Tab</span><input id="sheet-tab" type="text" placeholder="Logs 2023-2026"></label>
     <label class="field"><span>Your name (column J when copying)</span><input id="sheet-name" type="text" placeholder="e.g. Kodiak"></label>
     <p class="muted small" id="sheet-info"></p>
-    <div class="actions"><button type="button" id="sheet-cancel">Cancel</button><button type="button" class="primary" id="sheet-save">Save and check</button></div>
+    <div class="actions"><button type="button" id="sheet-refresh">Refresh from Google</button><span class="spacer"></span><button type="button" id="sheet-cancel">Cancel</button><button type="button" class="primary" id="sheet-save">Save</button></div>
   </div>
 </div>
 <div id="syncmodal" class="modal" hidden>
@@ -108,6 +108,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

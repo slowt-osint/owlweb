@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v26 · 03/12 10:45";
+const VERSION = "v27 · 03/12 11:00";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -466,7 +466,7 @@ function rowHtml(g) {
 
 function render() {
   const empty = state.view === "sheet"
-    ? (!sheet.cfg || !sheetId(sheet.cfg.link) ? "Set the production sheet first (Sheet button, top right)." : sheet.error ? "Could not read the sheet: " + esc(sheet.error) : state.q ? "No sheet rows match." : "Loading the sheet…")
+    ? (sheet.error ? "Could not read the sheet: " + esc(sheet.error) : state.q ? "No sheet rows match." : sheet.loading ? "Reading the sheet…" : "No copy of the sheet yet: Sheet button (top right) → Refresh from Google.")
     : state.view === "archive" || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Archive shows everything, also what's already in the sheet.";
   $("#rows").innerHTML = state.items.length ? state.items.map((g) => g.sheet ? sheetRowHtml(g) : rowHtml(g)).join("")
     : `<p class="muted" style="padding:24px 20px">${empty}</p>`;
@@ -887,15 +887,63 @@ async function showSheetRow(row) {
 }
 function sheetBtn() {
   const b = $("#sheetbtn");
-  b.className = "statusbtn" + (sheet.error ? " bad" : sheet.rows.length ? " ok" : "");
-  b.title = !sheet.cfg ? "Set the production sheet to see which rows are already in it"
-    : sheet.error ? "Sheet: " + sheet.error
-    : `${sheet.rows.length} current-layer (C) rows read at ${sheet.at ? sheet.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "?"} · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot`;
+  const age = sheet.at ? Math.round((Date.now() - sheet.at.getTime()) / 60000) : null;
+  const ageTxt = age == null ? "" : age < 60 ? `${age} min` : age < 48 * 60 ? `${Math.round(age / 60)} h` : `${Math.round(age / 1440)} d`;
+  b.className = "statusbtn" + (sheet.loading ? " busy" : sheet.error ? " bad" : sheet.rows.length ? " ok" : "");
+  b.querySelector(".lbl").textContent = sheet.loading ? "Sheet…" : ageTxt ? `Sheet · ${ageTxt}` : "Sheet";
+  b.title = sheet.loading ? "Reading the sheet from Google…" : sheet.error ? "Sheet: " + sheet.error
+    : !sheet.rows.length ? "No copy of the sheet yet: open and click Refresh"
+    : `Copy of the sheet from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}: ${sheet.rows.length} current-layer (C) rows · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot. Click to refresh.`;
+}
+// The sheet is read from Google only on request (Refresh in the Sheet settings). The result is kept
+// in this browser and, when GitHub storage is connected, saved as sheet.json on the "work" branch,
+// so every device (and visitors without a key) start from the same copy without asking Google.
+const SHEET_FILE = "sheet.json";
+function snapshot() { return { at: sheet.at && sheet.at.toISOString(), lastKey: sheet.lastKey, rows: sheet.rows.map(({ keys, ...r }) => r) }; }
+function applySnapshot(c) {
+  if (!c || !Array.isArray(c.rows)) return false;
+  sheet.rows = c.rows.map((r) => ({ ...r, keys: (r.links || []).map(linkKey) }));
+  sheet.lastKey = c.lastKey || null; sheet.at = c.at ? new Date(c.at) : null; sheet.total = sheet.rows.length; sheet.error = null;
+  return true;
+}
+function sheetFromCache() {
+  try { return applySnapshot(JSON.parse(localStorage.getItem("owl.sheetcache"))); } catch { return false; }
+}
+function saveSheetCache() { try { localStorage.setItem("owl.sheetcache", JSON.stringify(snapshot())); } catch {} }
+async function loadSharedSheet() {
+  // the shared copy: via the API with a key (fresh), otherwise the public raw file (cached up to ~5 min)
+  try {
+    let c = null;
+    if (sync.token) {
+      const r = await gh(`repos/${GH_REPO}/contents/${SHEET_FILE}?ref=${GH_BRANCH}`, { accept: "application/vnd.github.raw+json" });
+      c = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
+    } else {
+      const r = await fetch(`https://raw.githubusercontent.com/${GH_REPO}/${GH_BRANCH}/${SHEET_FILE}`, { cache: "no-cache" });
+      if (r.ok) c = await r.json();
+    }
+    if (c && c.at && (!sheet.at || Date.parse(c.at) > sheet.at.getTime())) {
+      applySnapshot(c); saveSheetCache();
+      if (booted && base) { matchSheet(); sheetBtn(); if (!state.editing) load(); }
+    }
+  } catch {}
+  sheetBtn();
+}
+async function shareSheet() {
+  if (!sync.data) return;
+  const body = { message: `owlweb: sheet copy, ${sheet.rows.length} rows${whoAmI() ? ` (${whoAmI()})` : ""}`, branch: GH_BRANCH,
+                 content: b64enc(JSON.stringify(snapshot())) };
+  for (let i = 0; i < 2; i++) {
+    let sha;
+    try { sha = (await gh(`repos/${GH_REPO}/contents/${SHEET_FILE}?ref=${GH_BRANCH}`)).data.sha; } catch (e) { if (e.status !== 404) throw e; }
+    try { await gh(`repos/${GH_REPO}/contents/${SHEET_FILE}`, { method: "PUT", body: { ...body, ...(sha ? { sha } : {}) } }); return; }
+    catch (e) { if ((e.status !== 409 && e.status !== 422) || i) throw e; }
+  }
 }
 async function loadSheet() {
   sheet.error = null;
   const id = sheet.cfg && sheetId(sheet.cfg.link);
-  if (!id) { sheet.rows = []; matchSheet(); sheetBtn(); return; }
+  if (!id) { sheetBtn(); return; }
+  sheet.loading = true; sheetBtn();
   try {
     const tab = sheet.cfg.tab || "Logs 2023-2026";
     const t = await gviz(id, tab, "select A, B, C, D, E, F, G, J, K, L where I = 'C' and D is not null");
@@ -914,9 +962,10 @@ async function loadSheet() {
       const m = /^(\d{1,2})\/(\d{1,2})/.exec(r.date || ""), t = /^(\d{1,2}):(\d{2})/.exec(r.time || "");
       return m && t ? `${sheetYear(r.date)}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")} ${t[1].padStart(2, "0")}:${t[2]}` : null;
     }).filter((k) => k && k <= ahead).sort().pop() || null;
-    try { localStorage.setItem("owl.sheetcache", JSON.stringify({ link: sheet.cfg.link, tab, at: sheet.at.toISOString(), lastKey: sheet.lastKey,
-      rows: sheet.rows.map(({ keys, ...r }) => r) })); } catch {}
+    saveSheetCache();
+    shareSheet().then(() => sync.data && toast(`Sheet copy shared: ${sheet.rows.length} rows`)).catch((e) => toast("Sheet read, but not shared to GitHub: " + e.message, true));
   } catch (e) { sheet.error = e.message; }
+  sheet.loading = false;
   await loadBase().catch(() => {});
   matchSheet(); sheetBtn();
   load();
@@ -925,35 +974,26 @@ function openSheetSettings() {
   $("#sheet-link").value = (sheet.cfg && sheet.cfg.link) || "";
   $("#sheet-tab").value = (sheet.cfg && sheet.cfg.tab) || "Logs 2023-2026";
   $("#sheet-name").value = (sheet.cfg && sheet.cfg.name) || "";
-  $("#sheet-info").textContent = sheet.error ? "Last check: " + sheet.error
-    : sheet.rows.length ? `Last check: ${sheet.rows.length} current-layer (C) rows; ${sheet.match.size} matches with the exported rows.` : "";
+  $("#sheet-info").textContent = sheet.error ? "Last refresh failed: " + sheet.error
+    : sheet.rows.length ? `Current copy: ${sheet.rows.length} current-layer (C) rows from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows.` : "No copy yet.";
   $("#sheetmodal").hidden = false; $("#sheet-link").focus();
 }
 $("#sheetbtn").addEventListener("click", openSheetSettings);
 $("#sheet-cancel").addEventListener("click", () => ($("#sheetmodal").hidden = true));
 $("#sheetmodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#sheetmodal").hidden = true; });
+$("#sheet-refresh").addEventListener("click", () => { $("#sheet-save").dataset.refresh = "1"; $("#sheet-save").click(); $("#sheet-save").dataset.refresh = ""; });
 $("#sheet-save").addEventListener("click", () => {
   const link = $("#sheet-link").value.trim(), tab = $("#sheet-tab").value.trim() || "Logs 2023-2026", name = $("#sheet-name").value.trim();
   if (link && !sheetId(link)) return toast("That is not a Google Sheets link", true);
   sheet.cfg = link || name ? { link, tab, name } : null;
   try { sheet.cfg ? localStorage.setItem("owl.sheet", JSON.stringify(sheet.cfg)) : localStorage.removeItem("owl.sheet"); } catch {}
   $("#sheetmodal").hidden = true;
-  toast(link ? "Checking the sheet…" : "Saved (no sheet check)");
-  loadSheet();
+  if ($("#sheet-save").dataset.refresh === "1" && link) { toast("Reading the sheet from Google…"); loadSheet(); }
+  else toast("Saved");
 });
-// last read sheet rows (this browser), so To do is filtered immediately; refreshed right after
-function sheetFromCache() {
-  try {
-    const c = JSON.parse(localStorage.getItem("owl.sheetcache"));
-    if (!c || !sheet.cfg || c.link !== sheet.cfg.link || Date.now() - Date.parse(c.at) > 24 * 3600e3) return false;
-    sheet.rows = c.rows.map((r) => ({ ...r, keys: r.links.map(linkKey) }));
-    sheet.lastKey = c.lastKey; sheet.at = new Date(c.at); sheet.total = sheet.rows.length;
-    return true;
-  } catch { return false; }
-}
+// start: this browser's copy at once; the shared copy (if newer) in the background or, without a local copy, awaited
 const sheetCached = sheetFromCache();
-const sheetFirst = loadSheet();
-setInterval(loadSheet, 5 * 60000);
+let sheetFirst = null;   // started in the start-up block, after the GitHub key is known
 
 // ---- status button: green = all good, red = a problem or no update for 40+ min ------------
 async function loadStatus() {
@@ -1010,6 +1050,7 @@ setInterval(pollSync, 60000);
   // everything in parallel; the sheet only needs waiting for when there is no recent copy in this browser
   // with a copy of the decisions in this browser, connectSync applies it at once and checks GitHub in the background
   const syncWait = sync.token && syncCache.read() ? (connectSync(), null) : connectSync();
+  sheetFirst = loadSharedSheet();
   const ready = await Promise.race([Promise.all([data, syncWait, sheetCached ? null : sheetFirst]), timeout(10000)]).catch((e) => e);
   if (ready instanceof Error) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + ready.message, true); }
   if (ready === "timeout") toast("Still waiting for the sheet or GitHub: showing what's there; it will update", true);
