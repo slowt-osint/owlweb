@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v23 · 03/12 09:45";
+const VERSION = "v24 · 03/12 10:00";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -64,6 +64,9 @@ function withLocal(g) {
   o.extra = store.get("sources")[g.id] || [];
   o.links = [g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra];
   o.in_sheet = sheet.match.get(g.id) || null;
+  // "sheet line" = newest row in the sheet: posted AND fetched before it -> you've gone past it (skipped)
+  const posted = g.iso.slice(0, 16).replace("T", " ");
+  o.before_line = !!sheet.lastKey && posted <= sheet.lastKey && (!g.fetched || g.fetched <= sheet.lastKey);
   o.town_edited = o.town !== o.town_orig;
   o.text_edited = o.text !== o.text_orig;
   return o;
@@ -71,7 +74,12 @@ function withLocal(g) {
 function listGeos(q) {
   let items = base.items.map(withLocal);
   if (q.doubles === "1") items = items.filter((g) => g.double);
-  if (q.hide_sent === "1") items = items.filter((g) => !g.sent && !g.dismissed && !g.merged_into);
+  if (q.hide_sent === "1") {
+    const n0 = items.length;
+    base.hidden = { sheet: items.filter((g) => g.in_sheet).length, line: items.filter((g) => !g.in_sheet && g.before_line).length };
+    items = items.filter((g) => !g.sent && !g.dismissed && !g.merged_into && !g.in_sheet && !g.before_line);
+    base.hidden.total = n0 - items.length;
+  }
   const n = (q.q || "").trim().toLowerCase();
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
   return { items: items.slice(0, 500), total: items.length };
@@ -298,6 +306,8 @@ function rowHtml(g) {
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
   const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · click to show the sheet row">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
+  const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
+    ? `<span class="chip sent" title="Posted and fetched before the newest sheet row: counts as skipped">before sheet line</span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
@@ -307,7 +317,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -316,7 +326,7 @@ function rowHtml(g) {
 function render() {
   const empty = state.view === "sheet"
     ? (!sheet.cfg || !sheetId(sheet.cfg.link) ? "Set the production sheet first (Sheet button, top right)." : sheet.error ? "Could not read the sheet: " + esc(sheet.error) : state.q ? "No sheet rows match." : "Loading the sheet…")
-    : state.view === "archive" || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Archive shows rows already copied.";
+    : state.view === "archive" || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Archive shows everything, also what's already in the sheet.";
   $("#rows").innerHTML = state.items.length ? state.items.map((g) => g.sheet ? sheetRowHtml(g) : rowHtml(g)).join("")
     : `<p class="muted" style="padding:24px 20px">${empty}</p>`;
   const n = state.checked.size;
@@ -344,6 +354,9 @@ async function load() {
     const d = await api("/api/geos?" + p);
     state.items = d.items;
     $("#count").textContent = state.view === "archive" ? `${d.total} geolocations` : `${d.total} to process`;
+    const h = base.hidden || {};
+    $("#count").title = state.view === "todo" ? (sheet.lastKey ? `Sheet line: ${sheet.lastKey.slice(8, 10)}/${sheet.lastKey.slice(5, 7)} ${sheet.lastKey.slice(11)} (newest sheet row). ` : "No sheet set: only copied/dismissed/merged rows are hidden. ")
+      + `Hidden: ${h.sheet || 0} already in the sheet, ${h.line || 0} before the sheet line, the rest copied/dismissed/merged. Archive shows them all.` : "";
     render();
   } catch (e) { toast("Could not load: " + e.message, true); }
 }
@@ -752,6 +765,12 @@ async function loadSheet() {
                lat: m ? +m[1] : null, lon: m ? +m[2] : null, keys: links.map(linkKey) };
     });
     sheet.at = new Date();
+    // newest row in the sheet (Amsterdam wall-clock "YYYY-MM-DD HH:MM"); ignore typos more than a day ahead
+    const ahead = new Date(Date.now() + 864e5).toISOString().slice(0, 16).replace("T", " ");
+    sheet.lastKey = sheet.rows.map((r) => {
+      const m = /^(\d{1,2})\/(\d{1,2})/.exec(r.date || ""), t = /^(\d{1,2}):(\d{2})/.exec(r.time || "");
+      return m && t ? `${sheetYear(r.date)}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")} ${t[1].padStart(2, "0")}:${t[2]}` : null;
+    }).filter((k) => k && k <= ahead).sort().pop() || null;
   } catch (e) { sheet.error = e.message; }
   await loadBase().catch(() => {});
   matchSheet(); sheetBtn();
