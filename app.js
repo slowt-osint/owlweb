@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v35 · 03/12 10:45";
+const VERSION = "v36 · 03/12 11:00";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -268,9 +268,26 @@ async function fetchBase() {
   }
   return base;
 }
+// "Source: https://…", "src: https://…", "(src: …)", "Sources …": the link(s) go to the row's sources
+// (column G) and come out of the text (column F). A "Source" without a link stays as it is.
+const SRC_RE = /\(?\s*\b(?:sources?|src)\b\s*[:：\-–]?\s*((?:https?:\/\/[^\s)]+[\s,;]*)+)\)?/gi;
+const srcCache = new Map();
+function splitSources(text) {
+  if (srcCache.has(text)) return srcCache.get(text);
+  const urls = [];
+  let t = String(text || "").replace(SRC_RE, (m, links) => {
+    for (const u of links.match(/https?:\/\/[^\s)]+/g) || []) urls.push(u.replace(/[.,;:!?)\]]+$/, ""));
+    return " ";
+  });
+  t = t.replace(/\(\s*\)/g, "").replace(/\s+([,.;:!?])/g, "$1").replace(/\s{2,}/g, " ").replace(/[\s:;,\-–|]+$/, "").trim();
+  const r = { text: urls.length ? t : String(text || ""), urls };
+  srcCache.set(text, r);
+  return r;
+}
 function withLocal(g) {
   const ed = store.get("edits")[g.id] || {};
-  const o = { ...g, town: ed.town ?? g.town_orig, text: ed.text ?? g.text_orig,
+  const auto = splitSources(g.text_orig);
+  const o = { ...g, text_orig: auto.text, auto_src: auto.urls, town: ed.town ?? g.town_orig, text: ed.text ?? auto.text,
               unit: store.get("units")[g.id] || "", sent: !!store.get("sent")[g.id] };
   // Front: "RU"/"UA" set by hand overrides the computed flag and becomes "Ru Position"/"Ua Position"
   o.flag_orig = g.flag_text;
@@ -284,7 +301,7 @@ function withLocal(g) {
   o.extra = store.get("sources")[g.id] || [];
   o.url = canonUrl(g.url);
   if (o.url !== g.url) { const [p, sh] = shortOf(o.url); o.platform = p; o.short = sh; }
-  o.links = [g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra].map(canonUrl);
+  o.links = [...new Set([g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra, ...auto.urls].map(canonUrl))];
   o.in_sheet = sheet.match.get(g.id) || null;
   // "done up to here" line (set by hand, shared): posted AND fetched up to it -> handled
   o.posted = g.iso.slice(0, 16).replace("T", " ");
@@ -342,7 +359,8 @@ async function api(path, body) {
     const g = base.byId.get(+body.id), e = store.get("edits"), val = String(body.value ?? "").trim();
     const cur = e[body.id] || {};
     // flag: an explicit RU/UA is always kept (also when it equals the computed one: it counts as checked)
-    const same = body.field === "flag" ? !val : (g && val === g[body.field + "_orig"]);
+    const orig = g && (body.field === "text" ? splitSources(g.text_orig).text : g[body.field + "_orig"]);
+    const same = body.field === "flag" ? !val : (g && val === orig);
     if (same) delete cur[body.field]; else cur[body.field] = val;
     if (Object.keys(cur).length) e[body.id] = cur; else delete e[body.id];
     store.set("edits", e);
@@ -514,11 +532,12 @@ function srcExtra(g) {
   const link = (url, rm) => { const [p, sh] = shortOf(url); return `<span class="xsrc"><a href="${esc(url)}" target="_blank" rel="noopener"><span class="plat">${esc(p)}</span>${esc(sh)}</a>${rm}</span>`; };
   const kids = g.children.map((c) => { const k = base.byId.get(c); return k ? link(canonUrl(k.url), `<button type="button" class="x" data-unmerge="${c}" title="Unmerge /p/${c}">×</button>`) : ""; }).join("");
   const extra = g.extra.map((u) => link(u, `<button type="button" class="x" data-rmsrc="${esc(u)}" title="Remove this source">×</button>`)).join("");
+  const fromText = (g.auto_src || []).filter((u) => canonUrl(u) !== g.url).map((u) => link(canonUrl(u), `<span class="muted small" title="Taken from the text">text</span>`)).join("");
   const ed = state.editing;
   const add = ed && ed.id === g.id && ed.field === "src"
     ? `<label><span class="sr">Add source link</span><input class="edit-in src-in" data-edit="src" placeholder="https://…"></label>`
     : `<button type="button" class="chipbtn" data-addsrc title="Add another source link">+ source</button>`;
-  return kids + extra + add;
+  return kids + extra + fromText + add;
 }
 function rowHtml(g) {
   const cls = ["grid", "row", g.dismissed || g.merged_into ? "sent" : "", g.in_sheet && g.in_sheet.kind === "post" ? "insheet" : "", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
@@ -545,7 +564,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources: ${esc(g.auto_src.join(" "))}">link → source</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -936,7 +955,7 @@ function matchSheet() {
   for (const r of sheet.rows) for (const k of r.keys) if (!byLink.has(k)) byLink.set(k, r);
   const merged = store.get("merged"), extra = store.get("sources");
   for (const g of base.items) {
-    const own = [g.url, ...Object.keys(merged).filter((k) => +merged[k] === g.id).map((c) => base.byId.get(+c)?.url), ...(extra[g.id] || [])].filter(Boolean);
+    const own = [g.url, ...Object.keys(merged).filter((k) => +merged[k] === g.id).map((c) => base.byId.get(+c)?.url), ...(extra[g.id] || []), ...splitSources(g.text_orig).urls].filter(Boolean);
     let hit = null;
     for (const u of own) { const r = byLink.get(linkKey(u)); if (r) { hit = { ...r, kind: "post", how: "same post link" }; break; } }
     if (!hit) {
