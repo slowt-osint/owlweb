@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v36 · 03/12 11:00";
+const VERSION = "v37 · 03/12 11:10";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -284,6 +284,14 @@ function splitSources(text) {
   srcCache.set(text, r);
   return r;
 }
+// links still in the (current) text without a "Source:" in front: offered with a "move to sources" button
+const bareLinks = (text) => (String(text || "").match(/https?:\/\/[^\s)]+/g) || []).map((u) => u.replace(/[.,;:!?)\]]+$/, ""));
+function withoutLinks(text, urls) {
+  let t = String(text || "");
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const u of urls) t = t.replace(new RegExp(`(?:\\b(?:link|url)\\s*[:：]?\\s*)?${esc(u)}`, "gi"), " ");   // also a "Link:" in front
+  return t.replace(/\(\s*\)/g, "").replace(/\s+([,.;:!?])/g, "$1").replace(/\s{2,}/g, " ").replace(/[\s:;,\-–|]+$/, "").trim();
+}
 function withLocal(g) {
   const ed = store.get("edits")[g.id] || {};
   const auto = splitSources(g.text_orig);
@@ -564,7 +572,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources: ${esc(g.auto_src.join(" "))}">link → source</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources: ${esc(g.auto_src.join(" "))}">link → source</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -654,6 +662,15 @@ rows.addEventListener("click", (e) => {
   if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
   const post = e.target.closest("a.post");
   if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  if (e.target.closest("[data-movelinks]")) {
+    const g = state.items.find((x) => x.id === id), urls = bareLinks(g.text);
+    return (async () => {
+      for (const u of urls) await api("/api/source", { id, url: u });
+      await api("/api/edit", { id, field: "text", value: withoutLinks(g.text, urls) });
+      toast(`${urls.length} link${urls.length === 1 ? "" : "s"} moved to the sources`);
+      load();
+    })().catch((err) => toast(err.message, true));
+  }
   const dl = e.target.closest("[data-doneline]");
   if (dl) {
     const g = state.items.find((x) => x.id === id);
