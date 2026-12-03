@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v30 · 03/12 11:25";
+const VERSION = "v31 · 03/12 11:30";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -751,8 +751,7 @@ async function openDetail(id, push, showPost) {
     ${g.units_ai.length || g.unit ? `<div style="display:flex;flex-direction:column;gap:8px"><span class="label">Units</span><div class="chips">${g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("")}${g.unit ? `<span class="chip edited">chosen: ${esc(g.unit)}</span>` : ""}</div></div>` : ""}
     <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Doubles</span><span>${dbl}</span></div>
     <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Source${g.links.length > 1 ? "s · " + g.links.length : ""}</span>${g.links.length > 1 ? `<div style="display:flex;flex-direction:column;gap:4px">${g.links.slice(1).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener"><span class="plat">${esc(shortOf(l)[0])}</span> ${esc(shortOf(l)[1])} ↗</a>`).join("")}</div>` : ""}<div class="btnrow"><a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="plat">${esc(g.platform)}</span> ${esc(g.short)} ↗</a>${!showPost && emb ? `<button type="button" class="btn" data-showpost="${g.id}">Show post here</button>` : ""}</div></div>
-    <div class="box"><span class="mono">${esc(link)}</span><div class="btnrow"><button type="button" class="btn" data-copy="${esc(link)}">Copy short link</button>
-      <button type="button" class="btn" data-sendone="${g.id}">Copy this row for production</button></div></div>`;
+    <div><button type="button" class="geocopy" data-copy="${esc(link)}" title="Copy a link that opens this row on the site: ${esc(link)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy link</button></div>`;
   d.hidden = false;
   $(".mapwrap").classList.add("detail-open");
   const pb = document.getElementById("preview-box");
