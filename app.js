@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v25 · 03/12 10:30";
+const VERSION = "v26 · 03/12 10:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -109,7 +109,7 @@ async function saveNow() {
       try {
         const r = await gh(`repos/${GH_REPO}/contents/${GH_FILE}`, { method: "PUT", body: {
           message: commitMessage(changes), branch: GH_BRANCH, content: b64enc(JSON.stringify(sending, null, 1)), ...(sync.sha ? { sha: sync.sha } : {}) } });
-        sync.sha = r.data.content.sha; sync.etag = null; sync.base = sending;
+        sync.sha = r.data.content.sha; sync.etag = null; sync.base = sending; syncCache.write();
         break;
       } catch (e) {
         if (e.status !== 409 && e.status !== 422) throw e;
@@ -128,21 +128,32 @@ async function saveNow() {
 }
 async function connectSync() {
   if (!sync.token) { sync.data = null; return setSync("local"); }
-  setSync("connecting");
+  // start from the last known decisions (instant), then check GitHub in the background
+  const cached = syncCache.read();
+  if (cached && !sync.data) { sync.data = cached.data; sync.base = clone(cached.data); sync.sha = cached.sha; sync.etag = cached.etag; sync.user = cached.user; }
+  setSync(sync.data ? "ok" : "connecting");
   try {
-    try { sync.user = (await gh("user")).data.login; } catch { sync.user = null; }
-    await ensureBranch();
-    const r = await fetchRemote(false);
-    sync.data = r.data; sync.base = clone(r.data); sync.sha = r.sha; sync.etag = r.etag;
+    const [u, , r] = await Promise.all([gh("user").catch(() => null), ensureBranch(), fetchRemote(!!sync.data)]);
+    if (u) sync.user = u.data.login;
+    if (r) { sync.data = r.data; sync.base = clone(r.data); sync.sha = r.sha; sync.etag = r.etag; }
+    syncCache.write();
+    if (r && booted && base) { matchSheet(); if (!state.editing) load(); }   // newer than the copy we started from
     setSync("ok");
   } catch (e) { sync.data = null; setSync("error", e.status === 401 ? "the key is not valid (expired or revoked?)" : e.status === 403 || e.status === 404 ? "the key has no access to " + GH_REPO + " (Contents: read and write?)" : e.message); }
 }
+// last known decisions in this browser, so the page can filter immediately on the next visit
+const syncCache = {
+  read() { try { const c = JSON.parse(localStorage.getItem("owl.synccache")); return c && c.repo === GH_REPO ? c : null; } catch { return null; } },
+  write() { try { localStorage.setItem("owl.synccache", JSON.stringify({ repo: GH_REPO, data: sync.base, sha: sync.sha, etag: sync.etag, user: sync.user })); } catch {} },
+  clear() { try { localStorage.removeItem("owl.synccache"); } catch {} },
+};
 async function pollSync() {
   if (!sync.data || sync.saving || sync.state === "unsaved") return;
   try {
     const r = await fetchRemote(true);
     if (!r) return;
     sync.data = r.data; sync.base = clone(r.data); sync.sha = r.sha; sync.etag = r.etag;
+    syncCache.write();
     if (base) { matchSheet(); if (!state.editing) load(); }
     setSync("ok");
   } catch (e) { setSync("error", e.message); }
@@ -469,7 +480,9 @@ function render() {
   if (el) { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
 }
 
+let booted = false;   // the list is drawn only once sheet + shared decisions are in (no unfiltered flash)
 async function load() {
+  if (!booted) return;
   // To do: rows still to process (not copied yet). Archive: everything in the export.
   // Sheet: the production sheet's current-layer rows (column I = C), read-only.
   if (state.view === "sheet") {
@@ -901,6 +914,8 @@ async function loadSheet() {
       const m = /^(\d{1,2})\/(\d{1,2})/.exec(r.date || ""), t = /^(\d{1,2}):(\d{2})/.exec(r.time || "");
       return m && t ? `${sheetYear(r.date)}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")} ${t[1].padStart(2, "0")}:${t[2]}` : null;
     }).filter((k) => k && k <= ahead).sort().pop() || null;
+    try { localStorage.setItem("owl.sheetcache", JSON.stringify({ link: sheet.cfg.link, tab, at: sheet.at.toISOString(), lastKey: sheet.lastKey,
+      rows: sheet.rows.map(({ keys, ...r }) => r) })); } catch {}
   } catch (e) { sheet.error = e.message; }
   await loadBase().catch(() => {});
   matchSheet(); sheetBtn();
@@ -926,7 +941,19 @@ $("#sheet-save").addEventListener("click", () => {
   toast(link ? "Checking the sheet…" : "Saved (no sheet check)");
   loadSheet();
 });
-loadSheet(); setInterval(loadSheet, 5 * 60000);
+// last read sheet rows (this browser), so To do is filtered immediately; refreshed right after
+function sheetFromCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem("owl.sheetcache"));
+    if (!c || !sheet.cfg || c.link !== sheet.cfg.link || Date.now() - Date.parse(c.at) > 24 * 3600e3) return false;
+    sheet.rows = c.rows.map((r) => ({ ...r, keys: r.links.map(linkKey) }));
+    sheet.lastKey = c.lastKey; sheet.at = new Date(c.at); sheet.total = sheet.rows.length;
+    return true;
+  } catch { return false; }
+}
+const sheetCached = sheetFromCache();
+const sheetFirst = loadSheet();
+setInterval(loadSheet, 5 * 60000);
 
 // ---- status button: green = all good, red = a problem or no update for 40+ min ------------
 async function loadStatus() {
@@ -966,7 +993,7 @@ $("#sync-save").addEventListener("click", async () => {
 });
 $("#sync-disconnect").addEventListener("click", () => {
   try { localStorage.removeItem("owl.ghtoken"); } catch {}
-  sync.token = null; sync.user = null; sync.data = null; setSync("local");
+  sync.token = null; sync.user = null; sync.data = null; syncCache.clear(); setSync("local");
   $("#syncmodal").hidden = true; toast("Disconnected: back to this browser only"); load();
 });
 setInterval(pollSync, 60000);
@@ -976,8 +1003,18 @@ setInterval(pollSync, 60000);
   $("#version").textContent = VERSION;
   setMapMode(mapMode);
   syncBtn();
-  await connectSync();
-  try { state.units = (await api("/api/units")).units; } catch (e) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + e.message, true); }
+  $("#count").textContent = "loading…";
+  $("#rows").innerHTML = '<p class="muted" style="padding:24px 20px">Loading…</p>';
+  const timeout = (ms) => new Promise((ok) => setTimeout(() => ok("timeout"), ms));
+  const data = api("/api/units").then((d) => (state.units = d.units));
+  // everything in parallel; the sheet only needs waiting for when there is no recent copy in this browser
+  // with a copy of the decisions in this browser, connectSync applies it at once and checks GitHub in the background
+  const syncWait = sync.token && syncCache.read() ? (connectSync(), null) : connectSync();
+  const ready = await Promise.race([Promise.all([data, syncWait, sheetCached ? null : sheetFirst]), timeout(10000)]).catch((e) => e);
+  if (ready instanceof Error) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + ready.message, true); }
+  if (ready === "timeout") toast("Still waiting for the sheet or GitHub: showing what's there; it will update", true);
+  booted = true;
+  matchSheet();
   await load();
   const m = location.hash.match(/^#\/p\/(\d+)$/);
   if (m) openDetail(+m[1], false);
