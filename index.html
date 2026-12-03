@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <header class="top">
@@ -74,7 +74,7 @@
 <div id="modal" class="modal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <h2 id="modal-title">Copy for the production sheet</h2>
-    <p class="muted">Nothing is sent. The rows go to your clipboard as A–G plus unit; click cell A of the first empty row in the sheet and paste. Edits and "copied" marks are saved in this browser only.</p>
+    <p class="muted">Nothing is sent. The rows go to your clipboard as columns A–L (H and K empty, I = C, J = your name from Sheet settings, L = unit); click cell A of the first empty row in the sheet and paste. Edits and "copied" marks are saved in this browser only.</p>
     <div class="scroll"><div id="preview"></div></div>
     <div class="actions">
       <button type="button" id="cancel">Cancel</button>
@@ -88,6 +88,7 @@
     <p class="muted">"in sheet": the sheet has the same post link. "spot in sheet": another post, but the sheet has a geolocation within 50 m on the same day (±1). Only the last 2,000 rows are read (newest at the bottom). The sheet is only read, and only works when it's shared as "anyone with the link can view". The link is saved in this browser only.</p>
     <label class="field"><span>Sheet link</span><input id="sheet-link" type="url" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
     <label class="field"><span>Tab</span><input id="sheet-tab" type="text" placeholder="Logs 2023-2026"></label>
+    <label class="field"><span>Your name (column J when copying)</span><input id="sheet-name" type="text" placeholder="e.g. Kodiak"></label>
     <p class="muted small" id="sheet-info"></p>
     <div class="actions"><button type="button" id="sheet-cancel">Cancel</button><button type="button" class="primary" id="sheet-save">Save and check</button></div>
   </div>
@@ -95,6 +96,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

@@ -113,7 +113,7 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .dialog{width:min(1200px,100%);max-height:90vh;display:flex;flex-direction:column;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:24px}
 .dialog h2{margin:0}.dialog p{margin:0}
 .dialog .scroll{overflow:auto;border:1px solid var(--line);border-radius:8px}
-.prev{display:grid;grid-template-columns:60px 54px minmax(130px,1fr) 170px 130px minmax(260px,3fr) 120px 70px;gap:0 10px;padding:10px 12px;border-bottom:1px solid #1d232b;min-width:1060px;font-size:13px}
+.prev{display:grid;grid-template-columns:60px 54px minmax(130px,1fr) 170px 130px minmax(260px,3fr) 120px 150px;gap:0 10px;padding:10px 12px;border-bottom:1px solid #1d232b;min-width:1060px;font-size:13px}
 .prev.head{background:#0f1216;color:var(--muted);font-weight:600;font-size:12px}
 .prev.same{background:#21171a}.prev.near{font-weight:700}
 .prev a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

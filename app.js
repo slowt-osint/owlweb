@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v18 · 03/12 08:50";
+const VERSION = "v19 · 03/12 09:00";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -76,7 +76,9 @@ function listGeos(q) {
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
   return { items: items.slice(0, 500), total: items.length };
 }
-const tsvCell = (s) => String(s ?? "").replace(/[\t\r\n]+/g, " ");
+// one cell of a pasted row: no tabs/line breaks; text with a quote mark goes in quotes (quotes doubled),
+// otherwise Sheets reads a leading " as the start of a quoted cell and mangles it
+const tsvCell = (v) => { const t = String(v ?? "").replace(/[\t\r\n]+/g, " "); return t.includes('"') ? '"' + t.replace(/"/g, '""') + '"' : t; };
 // several links go into one cell, one per line (a quoted cell keeps its line breaks when pasted)
 const tsvLinks = (l) => l.length > 1 ? '"' + l.join("\n").replace(/"/g, '""') + '"' : tsvCell(l[0]);
 function shortOf(url) {
@@ -155,7 +157,11 @@ async function api(path, body) {
   }
   if (u.pathname === "/api/send") {
     const geos = body.ids.map((id) => base.byId.get(+id)).filter(Boolean).map(withLocal);
-    const tsv = geos.map((g) => [...[g.date, g.time, g.town, g.geo, g.flag_text, g.text].map(tsvCell), tsvLinks(g.links), tsvCell(g.unit)].join("\t")).join("\n");
+    // production sheet columns A–L: date, time, location, geo, flag, text, link(s), H empty, I layer "C",
+    // J who checked it, K comment (empty), L unit
+    const who = (sheet.cfg && sheet.cfg.name) || "";
+    const tsv = geos.map((g) => [...[g.date, g.time, g.town, g.geo, g.flag_text, g.text].map(tsvCell), tsvLinks(g.links),
+      "", "C", tsvCell(who), "", tsvCell(g.unit)].join("\t")).join("\n");
     await navigator.clipboard.writeText(tsv);
     const s = store.get("sent"), at = new Date().toISOString();
     geos.forEach((g) => (s[g.id] = at));
@@ -568,8 +574,8 @@ async function openSend(ids) {
   sendIds = ids;
   const geos = await Promise.all(ids.map((id) => api("/api/geo/" + id)));
   $("#modal-title").textContent = `Copy ${geos.length} row${geos.length === 1 ? "" : "s"} for the production sheet`;
-  $("#preview").innerHTML = `<div class="prev head"><span>A date</span><span>B time</span><span>C location</span><span>D geolocation</span><span>E flag</span><span>F text</span><span>G link</span><span>unit</span></div>` +
-    geos.map((g) => `<div class="prev ${g.double}"><span class="mono">${g.date}</span><span class="mono">${g.time}</span><span>${esc(g.town)}</span><span class="mono">${g.geo}</span><span>${esc(g.flag_text)}</span><span>${esc(g.text)}</span><span class="links">${g.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(shortOf(l)[1])}</a>`).join("")}</span><span>${esc(g.unit) || '<span class="muted">—</span>'}</span></div>`).join("");
+  $("#preview").innerHTML = `<div class="prev head"><span>A date</span><span>B time</span><span>C location</span><span>D geolocation</span><span>E flag</span><span>F text</span><span>G link</span><span>I · J · L</span></div>` +
+    geos.map((g) => `<div class="prev ${g.double}"><span class="mono">${g.date}</span><span class="mono">${g.time}</span><span>${esc(g.town)}</span><span class="mono">${g.geo}</span><span>${esc(g.flag_text)}</span><span>${esc(g.text)}</span><span class="links">${g.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(shortOf(l)[1])}</a>`).join("")}</span><span class="mono small">C · ${esc((sheet.cfg && sheet.cfg.name) || "—")} · ${esc(g.unit) || "—"}</span></div>`).join("");
   $("#confirm").textContent = `Copy ${geos.length}`;
   $("#modal").hidden = false;
   $("#confirm").focus();
@@ -694,6 +700,7 @@ async function loadSheet() {
 function openSheetSettings() {
   $("#sheet-link").value = (sheet.cfg && sheet.cfg.link) || "";
   $("#sheet-tab").value = (sheet.cfg && sheet.cfg.tab) || "Logs 2023-2026";
+  $("#sheet-name").value = (sheet.cfg && sheet.cfg.name) || "";
   $("#sheet-info").textContent = sheet.error ? "Last check: " + sheet.error
     : sheet.rows.length ? `Last check: the last ${sheet.rows.length} of ${sheet.total} rows with a geolocation; ${sheet.match.size} matches.` : "";
   $("#sheetmodal").hidden = false; $("#sheet-link").focus();
@@ -702,12 +709,12 @@ $("#sheetbtn").addEventListener("click", openSheetSettings);
 $("#sheet-cancel").addEventListener("click", () => ($("#sheetmodal").hidden = true));
 $("#sheetmodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#sheetmodal").hidden = true; });
 $("#sheet-save").addEventListener("click", () => {
-  const link = $("#sheet-link").value.trim(), tab = $("#sheet-tab").value.trim() || "Logs 2023-2026";
+  const link = $("#sheet-link").value.trim(), tab = $("#sheet-tab").value.trim() || "Logs 2023-2026", name = $("#sheet-name").value.trim();
   if (link && !sheetId(link)) return toast("That is not a Google Sheets link", true);
-  sheet.cfg = link ? { link, tab } : null;
-  try { link ? localStorage.setItem("owl.sheet", JSON.stringify(sheet.cfg)) : localStorage.removeItem("owl.sheet"); } catch {}
+  sheet.cfg = link || name ? { link, tab, name } : null;
+  try { sheet.cfg ? localStorage.setItem("owl.sheet", JSON.stringify(sheet.cfg)) : localStorage.removeItem("owl.sheet"); } catch {}
   $("#sheetmodal").hidden = true;
-  toast(link ? "Checking the sheet…" : "Sheet check off");
+  toast(link ? "Checking the sheet…" : "Saved (no sheet check)");
   loadSheet();
 });
 loadSheet(); setInterval(loadSheet, 5 * 60000);
