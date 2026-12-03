@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v46 · 03/12 13:50";
+const VERSION = "v47 · 03/12 14:20";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -44,7 +44,7 @@ async function fetchFirst(urls) {
 // the page reloads that file, re-applies only its own changed entries, and saves again.
 const GH_REPO = "slowt-osint/owlweb", GH_BRANCH = "work", GH_DIR = "decisions", OLD_FILE = "decisions.json", META_FILE = "decisions/meta.json";
 const WEEKLY = ["edits", "units", "sent", "dismissed", "merged", "sources"];
-const SHARED = [...WEEKLY, "meta"];   // meta.done = "done up to here" line
+const SHARED = [...WEEKLY, "meta", "manual"];   // meta.done = "done up to here" line; manual = rows added by hand
 const sync = { token: null, user: null, data: null, base: null, files: {}, where: {}, state: "local", error: null, timer: null, saving: false };
 try { sync.token = localStorage.getItem("owl.ghtoken") || null; } catch {}
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -90,13 +90,14 @@ function isoWeek(ymd) {
 const weekFile = (ymd) => `${GH_DIR}/${isoWeek(ymd)}.json`;
 function fileFor(k, id) {
   if (k === "meta") return META_FILE;
+  if (k === "manual") return `${GH_DIR}/manual.json`;
   const known = sync.where[k + "|" + id]; if (known) return known;
   const g = base && base.byId.get(+id);
   return g ? weekFile(g.iso) : `${GH_DIR}/other.json`;
 }
 function neededFiles() {
   // the weeks covered by the export (oldest row .. today) + meta
-  const out = new Set([META_FILE]);
+  const out = new Set([META_FILE, `${GH_DIR}/manual.json`]);
   const days = base && base.items.length ? base.items.map((g) => g.iso.slice(0, 10)).sort() : [];
   const today = new Date().toISOString().slice(0, 10);
   for (let t = Date.parse((days[0] || today) + "T00:00:00Z"); t <= Date.parse(today + "T00:00:00Z") + 864e5; t += 864e5) out.add(weekFile(new Date(t).toISOString()));
@@ -140,7 +141,7 @@ function applyChanges(target, changes) {
   return target;
 }
 function commitMessage(changes, path) {
-  const names = { edits: "edit", units: "unit", sent: "copied", dismissed: "dismiss", merged: "merge", sources: "source", meta: "set" };
+  const names = { edits: "edit", units: "unit", sent: "copied", dismissed: "dismiss", merged: "merge", sources: "source", meta: "set", manual: "add" };
   const parts = [...new Set(changes.map((c) => `${names[c.k]} ${c.id}`))];
   return `owlweb: ${parts.slice(0, 6).join(", ")}${parts.length > 6 ? ` +${parts.length - 6} more` : ""} [${path.split("/").pop().replace(".json", "")}]${whoAmI() ? ` (${whoAmI()})` : ""}`;
 }
@@ -394,6 +395,7 @@ function shortOf(url) {
 }
 async function api(path, body) {
   await loadBase();
+  applyManual();
   const u = new URL(path, "http://x");
   const q = Object.fromEntries(u.searchParams);
   let m;
@@ -648,6 +650,7 @@ function rowHtml(g) {
   const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · click to show the sheet row">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
     ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line">done (line)</span>` : "";
+  const manualChip = g.manual ? `<span class="chip lang" title="Added by hand${g.by ? " by " + esc(g.by) : ""}">added by hand · <button type="button" class="chipbtn" data-rmmanual title="Remove this row">remove</button></span>` : "";
   const mergedChip = g.children.length && !g.merged_into
     ? `<span class="chip sent">merged ${g.children.length + 1} · <button type="button" class="chipbtn" data-unmergeall title="Split the merged rows again">undo</button></span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
@@ -659,7 +662,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${line}${mergedChip}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text, g) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${manualChip}${inSheet}${line}${mergedChip}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text, g) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -804,6 +807,7 @@ rows.addEventListener("click", (e) => {
   const act = (path, body, msg) => api(path, body).then((r) => { if (msg) toast(msg(r)); return load(); }).catch((err) => toast(err.message, true));
   let t;
   if ((t = e.target.closest("[data-mergewith]"))) return openMerge([id, +t.dataset.mergewith]);
+  if (e.target.closest("[data-rmmanual]")) { const man = store.get("manual"); delete man[id]; store.set("manual", man); applyManual(); toast("Row removed"); return load(); }
   if (e.target.closest("[data-unmergeall]")) return act("/api/unmergeall", { id }, () => "Merge undone");
   if ((t = e.target.closest("[data-unmerge]"))) return act("/api/unmerge", { id: +t.dataset.unmerge }, () => "Unmerged");
   if ((t = e.target.closest("[data-dismiss]"))) return act("/api/dismiss", { ids: [id] }, () => "Dismissed (Archive shows it)");
@@ -1321,6 +1325,142 @@ async function loadStatus() {
   } catch { b.className = "statusbtn"; b.title = "No status yet"; }
 }
 loadStatus(); setInterval(loadStatus, 120000);
+
+// ---- add a post by hand ---------------------------------------------------------------------
+// For geolocations the scraper missed (e.g. inside threads). X posts: text (+ English translation),
+// author and time from FxTwitter; coordinates from the text. Town ("NW of Town") from OpenStreetMap
+// Nominatim (same rule as OwlMapper's geocode.py); Ua/Ru side + km from the Owl frontline in the export
+// (same rule as frontline.py). One row per coordinate, saved in decisions/manual.json (shared).
+const FRONT_CLOSE = [[31.5, 44.0], [41.0, 44.0], [41.0, 52.5], [36.374217, 52.5]];   // (lon, lat), as in frontline.py
+const INCURSION_CLOSE = [[34.78, 53.0], [37.0, 53.0], [37.0, 50.66]];
+function frontClassify(lat, lon, cc) {
+  const lines = (base && base.frontline) || [];
+  const front = (lines[0] || []).map(([la, lo]) => [lo, la]), inc = (lines[1] || []).map(([la, lo]) => [lo, la]);
+  if (!front.length) return "";
+  const xy = (x, y) => [x * 111.32 * Math.cos(lat * Math.PI / 180), y * 110.57];
+  const dist = (line) => {
+    const [px, py] = xy(lon, lat); let best = Infinity; const pts = line.map(([x, y]) => xy(x, y));
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+      best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+    }
+    return best;
+  };
+  const inside = (poly) => { let r = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [x1, y1] = poly[j], [x2, y2] = poly[i];
+    if ((y1 > lat) !== (y2 > lat) && lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1)) r = !r; } return r; };
+  cc = (cc || "").toLowerCase();
+  const side = cc === "ru" ? "Ru" : cc === "ua" ? (inside([...front, ...FRONT_CLOSE]) || (inc.length && inside([...inc, ...INCURSION_CLOSE])) ? "Ru" : "Ua") : "";
+  const d = Math.min(dist(front), inc.length ? dist(inc) : Infinity);
+  if (d <= 20) return side ? `${d.toFixed(1)} km ${side} side` : `${d.toFixed(1)} km`;
+  return side ? `${side} Position` : "";
+}
+let lastNominatim = 0;
+async function nearestPlace(lat, lon) {
+  const wait = 1100 - (Date.now() - lastNominatim); if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastNominatim = Date.now();
+  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&addressdetails=1&accept-language=en&lat=${lat}&lon=${lon}`);
+  if (!r.ok) throw new Error("town lookup failed (" + r.status + ")");
+  const d = await r.json(), a = d.address || {};
+  let name = ["city", "town", "village", "suburb", "municipality", "county", "district", "state", "country"].map((k) => (a[k] || "").trim()).find(Boolean) || "Unknown";
+  const km = 6371 * 2 * Math.asin(Math.sqrt(Math.sin((lat - d.lat) * Math.PI / 360) ** 2 + Math.cos(lat * Math.PI / 180) * Math.cos(d.lat * Math.PI / 180) * Math.sin((lon - d.lon) * Math.PI / 360) ** 2));
+  if (km > 2) { const ang = Math.atan2(lon - d.lon, lat - d.lat) * 180 / Math.PI; name = `${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((ang + 360) % 360) / 45) % 8]} of ${name}`; }
+  return { town: name, cc: (a.country_code || "").toLowerCase() };
+}
+function amsParts(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "shortOffset" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const off = /GMT([+-]\d+)(?::(\d+))?/.exec(p.timeZoneName || "GMT+1") || [0, "+1"];
+  const sign = off[1][0] === "-" ? "-" : "+", hh = String(Math.abs(+off[1])).padStart(2, "0"), mm = off[2] || "00";
+  return { ymd: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}`, iso: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00${sign}${hh}:${mm}` };
+}
+// "YYYY-MM-DDTHH:MM" typed as Amsterdam time -> epoch ms
+function amsToMs(local) {
+  const guess = Date.parse(local + ":00Z");
+  const p = amsParts(guess), shown = Date.parse(p.ymd + "T" + p.hm + ":00Z");
+  return guess - (shown - guess);
+}
+const six = (x) => { const [w, f = ""] = Number(x).toFixed(12).split("."); return `${w}.${f.slice(0, 6)}`; };
+// coordinates in a post need 3+ decimals (to skip other numbers); in the form 1+ is fine (typed by you)
+const coordsIn = (text, minDec = 3) => [...String(text || "").matchAll(new RegExp(String.raw`(-?\d{1,2}\.\d{${minDec},})\s*[,;]\s*(-?\d{1,3}\.\d{${minDec},})`, "g"))]
+  .map((m) => ({ lat: +m[1], lon: +m[2], txt: `${m[1]}, ${m[2]}` }))
+  .filter((c, i, all) => Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180 && all.findIndex((d) => d.lat === c.lat && d.lon === c.lon) === i);
+// manual rows (shared) are mixed into the exported rows; dropped again once the export has the same post + spot
+let manualSig = null;
+function applyManual() {
+  if (!base) return;
+  const man = store.get("manual"), sig = JSON.stringify(man);
+  if (sig === manualSig && base.byId) return;
+  manualSig = sig; base.orig = base.orig || base.items;
+  const known = (g) => base.orig.some((o) => canonUrl(o.url) === canonUrl(g.url) && Math.abs(o.lat - g.lat) < 0.0005 && Math.abs(o.lon - g.lon) < 0.0005);
+  base.items = [...Object.values(man).filter((g) => g && g.id && !known(g)), ...base.orig];
+  base.byId = new Map(base.items.map((g) => [g.id, g]));
+}
+let addDraft = null;
+function openAdd() {
+  addDraft = null;
+  for (const k of ["add-url", "add-text", "add-geos"]) $("#" + k).value = "";
+  $("#add-when").value = amsParts(Date.now()).ymd + "T" + amsParts(Date.now()).hm;
+  $("#add-info").textContent = "Paste a link and click Fetch (X posts fill in by themselves), or fill in the fields.";
+  $("#addmodal").hidden = false; $("#add-url").focus();
+}
+const cleanPostUrl = (u) => { const x = canonUrl(String(u || "").trim()); return /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\//i.test(x) ? x.replace(/[?#].*$/, "") : x; };
+async function fetchAdd() {
+  const url = cleanPostUrl($("#add-url").value); $("#add-url").value = url; const ref = postRef({ url });
+  addDraft = { url };
+  if (!ref || ref.kind !== "x") { $("#add-info").textContent = ref ? "Telegram: fill in the text, time and coordinates yourself." : "Not an X or Telegram post link: fill in the fields yourself."; return; }
+  $("#add-info").textContent = "Fetching from FxTwitter…";
+  try {
+    const r = await fetch(`https://api.fxtwitter.com/status/${ref.id}/en`, { referrerPolicy: "no-referrer" });
+    if (!r.ok) throw new Error("post not found (" + r.status + ")");
+    const t = (await r.json()).tweet;
+    const tr = t.translation && t.translation.text && (t.translation.source_lang || "") !== "en" ? t.translation : null;
+    addDraft = { url: `https://x.com/${t.author.screen_name}/status/${t.id}`, author: t.author.name, screen: t.author.screen_name,
+                 original: t.text, lang: tr ? tr.source_lang : (t.lang || "en"), translated: !!tr };
+    $("#add-text").value = tr ? tr.text : t.text;
+    if (t.created_timestamp) { const p = amsParts(t.created_timestamp * 1000); $("#add-when").value = p.ymd + "T" + p.hm; }
+    const cs = coordsIn(t.text + " " + (t.quote ? t.quote.text : ""));
+    $("#add-geos").value = cs.map((c) => c.txt).join("\n");
+    $("#add-info").textContent = `@${t.author.screen_name}${tr ? " · translated from " + tr.source_lang : ""} · ${cs.length} coordinate${cs.length === 1 ? "" : "s"} found${cs.length ? "" : ": add them yourself (one per line)"}.`;
+  } catch (e) { $("#add-info").textContent = "Could not fetch the post: " + e.message + ". Fill in the fields yourself."; }
+}
+async function saveAdd() {
+  const url = cleanPostUrl($("#add-url").value);
+  if (!/^https?:\/\/\S+\.\S+/.test(url)) return toast("Paste the link of the post first", true);
+  const geos = coordsIn($("#add-geos").value, 1);
+  if (!geos.length) return toast("Add at least one coordinate (lat, lon)", true);
+  const ms = amsToMs($("#add-when").value); if (isNaN(ms)) return toast("Check the date and time", true);
+  const sameAs = (a, b) => { const ra = postRef({ url: a }), rb = postRef({ url: b }); return ra && rb ? (ra.id || ra.post) === (rb.id || rb.post) : a === b; };
+  const d = addDraft && addDraft.url && sameAs(addDraft.url, url) ? addDraft : { url };
+  const p = amsParts(ms), now = amsParts(Date.now()), [plat, short] = shortOf(url);
+  $("#add-info").textContent = `Looking up ${geos.length} location${geos.length === 1 ? "" : "s"}…`; $("#add-save").disabled = true;
+  try {
+    const man = store.get("manual");
+    for (const { lat, lon } of geos) {
+      let town = "", cc = "";
+      try { ({ town, cc } = await nearestPlace(lat, lon)); } catch (e) { toast(e.message + ": town left empty", true); }
+      const flag = frontClassify(lat, lon, cc), m = /^([\d.]+) km(?: (\w+) side)?$/.exec(flag), pos = /^(\w+) Position$/.exec(flag);
+      const id = 900000000 + Math.floor(Math.random() * 99999999);
+      man[id] = { id, manual: true, by: whoAmI(), added: now.iso, iso: p.iso, date: `${p.ymd.slice(8, 10)}/${p.ymd.slice(5, 7)}`, time: p.hm,
+        fetched: `${now.ymd} ${now.hm}`, lat, lon, geo: `${six(lat)}, ${six(lon)}`, town_orig: town, cc,
+        text_orig: $("#add-text").value.trim(), original: d.original || $("#add-text").value.trim(), lang: d.lang || "", translated_by: d.translated ? "fxtwitter" : "",
+        side: m ? (m[2] || "").toUpperCase() : pos ? pos[1].toUpperCase() : "", km: m ? +m[1] : null, flag_text: flag,
+        url: d.url || url, platform: plat, short: d.screen ? "@" + d.screen : short, units_ai: [], double: "", double_with: null,
+        viewer_url: `${VIEWER}#d=${p.ymd}&map=14/${lat.toFixed(4)}/${lon.toFixed(4)}`,
+        maps_url: `https://www.google.com/maps/d/u/0/viewer?mid=1xPxgT8LtUjuspSOGHJc2VzA5O5jWMTE&ll=${lat}%2C${lon}&z=14` };
+    }
+    store.set("manual", man);
+    $("#addmodal").hidden = true;
+    toast(`${geos.length} row${geos.length === 1 ? "" : "s"} added`);
+    if (base) { applyManual(); matchSheet(); } load();
+  } finally { $("#add-save").disabled = false; }
+}
+$("#addbtn").addEventListener("click", openAdd);
+$("#add-fetch").addEventListener("click", fetchAdd);
+$("#add-url").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fetchAdd(); } });
+$("#add-save").addEventListener("click", saveAdd);
+$("#add-cancel").addEventListener("click", () => ($("#addmodal").hidden = true));
+$("#addmodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#addmodal").hidden = true; });
 
 // ---- Sync button / modal ---------------------------------------------------------------
 function openSyncSettings() {

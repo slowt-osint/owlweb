@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=46">
+<link rel="stylesheet" href="style.css?v=47">
 </head>
 <body>
 <header class="top">
@@ -29,6 +29,7 @@
     <div class="filters">
       <label class="search"><span class="sr">Search</span>
         <input type="search" id="q" placeholder="Search text, town, unit, source"></label>
+      <button type="button" class="toggle" id="addbtn" title="Add a post the scraper missed">+ Add post</button>
       <button type="button" class="toggle" id="doubles" aria-pressed="false"><span class="dot red"></span>Only doubles</button>
       <div class="seg" role="group" aria-label="View" id="view">
         <button type="button" data-v="todo" class="on" title="New rows still to process">To do</button><button type="button" data-v="archive" title="All exported rows, also copied, merged or dismissed">Archive</button><button type="button" data-v="sheet" title="The production sheet's current map layer (column I = C), read-only">Sheet</button>
@@ -76,6 +77,17 @@
   </aside>
 </div>
 
+<div id="addmodal" class="modal" hidden>
+  <div class="dialog small" role="dialog" aria-modal="true" aria-labelledby="add-title">
+    <h2 id="add-title">Add a post</h2>
+    <label class="field"><span>Link to the post</span><span class="addrow"><input id="add-url" type="url" placeholder="https://x.com/…/status/…"><button type="button" id="add-fetch">Fetch</button></span></label>
+    <label class="field"><span>Date and time (Amsterdam)</span><input id="add-when" type="datetime-local"></label>
+    <label class="field"><span>Text (English)</span><textarea id="add-text" rows="5"></textarea></label>
+    <label class="field"><span>Geolocations: one "lat, lon" per line, one row each</span><textarea id="add-geos" rows="3" placeholder="48.574698, 37.644854"></textarea></label>
+    <p class="muted small" id="add-info"></p>
+    <div class="actions"><button type="button" id="add-cancel">Cancel</button><button type="button" class="primary" id="add-save">Add</button></div>
+  </div>
+</div>
 <div id="mergemodal" class="modal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="merge-title">
     <h2 id="merge-title">Merge rows</h2>
@@ -118,6 +130,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=46"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>

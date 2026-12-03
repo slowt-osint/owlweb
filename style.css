@@ -211,3 +211,5 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .mergeopt:has(input:checked){border-color:#4a90e2;background:#14202e}
 .mo-head{color:var(--muted)}
 .mo-text{line-height:1.45;overflow-wrap:anywhere}
+.addrow{display:flex;gap:8px}.addrow input{flex:1}
+.field textarea{padding:10px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--text);font:inherit;resize:vertical}
