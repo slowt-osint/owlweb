@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v38 · 03/12 11:20";
+const VERSION = "v39 · 03/12 11:30";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -666,6 +666,9 @@ rows.addEventListener("click", (e) => {
   if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
   const post = e.target.closest("a.post");
   if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  // merged / extra source links: X and Telegram posts show in the panel too (Cmd+click = new tab)
+  const xs = e.target.closest(".xsrc a");
+  if (xs && postRef({ url: xs.href }) && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true, xs.href); }
   if (e.target.closest("[data-movelinks]")) {
     const g = state.items.find((x) => x.id === id), urls = bareLinks(g.text);
     return (async () => {
@@ -847,7 +850,7 @@ async function loadPreview(g, el) {
   }
 }
 
-async function openDetail(id, push, showPost) {
+async function openDetail(id, push, showPost, previewUrl) {
   let g;
   try { g = await api("/api/geo/" + id); } catch (e) { return toast("Not found: /p/" + id, true); }
   if (push) history.pushState({ id }, "", "#/p/" + id);
@@ -858,10 +861,11 @@ async function openDetail(id, push, showPost) {
   const dbl = g.double === "same" ? `Same spot as <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 72 h).`
     : g.double === "near" ? `${g.double_with.meters} m from <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 24 h).`
     : "No same spot in 72 h, nothing within 200 m in 24 h.";
-  const emb = postRef(g);
+  const shownUrl = previewUrl ? canonUrl(previewUrl) : g.url;
+  const emb = postRef({ url: shownUrl });
   const postBox = showPost && emb ? `
     <div style="display:flex;flex-direction:column;gap:8px">
-      <div style="display:flex;align-items:center;gap:8px"><span class="label">Post</span><span class="spacer"></span><a href="${esc(g.url)}" target="_blank" rel="noopener">Open on ${emb.kind === "tg" ? "Telegram" : "X"} ↗</a></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="label">Post${shownUrl !== g.url ? " · " + esc(shortOf(shownUrl)[1]) : ""}</span><span class="spacer"></span><a href="${esc(shownUrl)}" target="_blank" rel="noopener">Open on ${emb.kind === "tg" ? "Telegram" : "X"} ↗</a></div>
       <div class="preview" id="preview-box"></div>
     </div>` : "";
   const d = $("#detail");
@@ -881,12 +885,12 @@ async function openDetail(id, push, showPost) {
       ${g.original !== g.text ? `<p style="margin:0;line-height:1.5" class="muted">${esc(g.original)}</p>` : ""}</div>
     ${g.units_ai.length || g.unit ? `<div style="display:flex;flex-direction:column;gap:8px"><span class="label">Units</span><div class="chips">${g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("")}${g.unit ? `<span class="chip edited">chosen: ${esc(g.unit)}</span>` : ""}</div></div>` : ""}
     <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Doubles</span><span>${dbl}</span></div>
-    <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Source${g.links.length > 1 ? "s · " + g.links.length : ""}</span><div class="btnrow"><a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="plat">${esc(g.platform)}</span> ${esc(g.short)} ↗</a>${!showPost && emb ? `<button type="button" class="btn" data-showpost="${g.id}">Show post here</button>` : ""}</div>${g.links.length > 1 ? `<div style="display:flex;flex-direction:column;gap:4px">${g.links.slice(1).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener"><span class="plat">${esc(shortOf(l)[0])}</span> ${esc(shortOf(l)[1])} ↗</a>`).join("")}</div>` : ""}</div>
+    <div style="display:flex;flex-direction:column;gap:8px"><span class="label">Source${g.links.length > 1 ? "s · " + g.links.length : ""}</span><div class="btnrow"><a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="plat">${esc(g.platform)}</span> ${esc(g.short)} ↗</a>${(!showPost || shownUrl !== g.url) && postRef(g) ? `<button type="button" class="btn" data-showpost="${g.id}">Show post here</button>` : ""}</div>${g.links.length > 1 ? `<div style="display:flex;flex-direction:column;gap:4px">${g.links.slice(1).map((l) => `<span class="btnrow"><a href="${esc(l)}" target="_blank" rel="noopener"><span class="plat">${esc(shortOf(l)[0])}</span> ${esc(shortOf(l)[1])} ↗</a>${postRef({ url: l }) && l !== shownUrl ? `<button type="button" class="btn" data-previewurl="${esc(l)}" data-gid="${g.id}">Show here</button>` : ""}</span>`).join("")}</div>` : ""}</div>
     <div><button type="button" class="geocopy" data-copy="${esc(link)}" title="Copy a link that opens this row on the site: ${esc(link)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy link</button></div>`;
   d.hidden = false;
   $(".mapwrap").classList.add("detail-open");
   const pb = document.getElementById("preview-box");
-  if (pb) loadPreview(g, pb);
+  if (pb) loadPreview({ ...g, url: shownUrl }, pb);
 }
 function closeDetail(push) {
   $("#detail").hidden = true;
@@ -899,6 +903,7 @@ $("#detail").addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast("Copied"); } catch { toast("Copy failed", true); } return; }
   const sp = e.target.closest("[data-showpost]"); if (sp) return openDetail(+sp.dataset.showpost, false, true);
+  const pu = e.target.closest("[data-previewurl]"); if (pu) return openDetail(+pu.dataset.gid, false, true, pu.dataset.previewurl);
   const s = e.target.closest("[data-sendone]"); if (s) openSend([+s.dataset.sendone]);
 });
 window.addEventListener("popstate", () => {
