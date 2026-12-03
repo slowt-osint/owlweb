@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v44 · 03/12 12:30";
+const VERSION = "v45 · 03/12 12:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -301,8 +301,34 @@ function withoutLinks(text, urls) {
 // On request (button), so it can be undone.
 const COORD_RE = /(?:\b(?:coordinates?|coords|geo(?:location)?|location)\s*[:：]\s*)?~?\s*-?\d{1,2}\.\d{3,}\s*[,;]\s*-?\d{1,3}\.\d{3,}(?:\s*\((?:approximately|approx\.?)\))?(?:\s+on the map\b)?/gi;
 const DATE_RE = /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./](?:\d{4}|\d{2}))\b/g;
-function cleanText(text) {
-  return String(text || "").replace(COORD_RE, " ").replace(DATE_RE, " ")
+// Posts with several geolocations often pair each coordinate with its own video timestamps, either
+// right after it ("49.73, 37.59 (0:07/0:23)") or right before it ("0:28 48.56,37.66"). Every row is one
+// coordinate, so for a row we keep the timestamps of *its* coordinate and drop the other coordinates
+// together with their timestamps. No consistent pattern: only the coordinates go, timestamps stay.
+const STAMPS = String.raw`\d{1,2}:\d{2}(?:\s*[-–/,]\s*\d{1,2}:\d{2})*`;
+const STAMP_AFTER = new RegExp(String.raw`^\s*(\(\s*${STAMPS}\s*\)|${STAMPS})`);
+const STAMP_BEFORE = new RegExp(String.raw`(\(\s*${STAMPS}\s*\)|${STAMPS})\s*$`);
+function cleanText(text, g) {
+  let t = String(text || "");
+  const coords = [];
+  for (const m of t.matchAll(COORD_RE)) {
+    const n = /(-?\d{1,2}\.\d{3,})\s*[,;]\s*(-?\d{1,3}\.\d{3,})/.exec(m[0]);
+    const start = m.index + (m[0].length - m[0].trimStart().length), end = m.index + m[0].length;
+    const after = STAMP_AFTER.exec(t.slice(end)), before = STAMP_BEFORE.exec(t.slice(0, start));
+    coords.push({ start, end, lat: n ? +n[1] : null, lon: n ? +n[2] : null,
+                  after: after ? [end, end + after[0].length] : null,
+                  before: before ? [start - before[0].length, start] : null });
+  }
+  const cut = coords.map((c) => [c.start, c.end]);
+  if (g && coords.length > 1) {
+    const mode = coords.every((c) => c.after) ? "after" : coords.every((c) => c.before) ? "before" : null;
+    let own = -1, best = 0.002;   // the coordinate in the text closest to this row's geolocation
+    coords.forEach((c, i) => { const d = Math.hypot(c.lat - g.lat, c.lon - g.lon); if (c.lat != null && d < best) { best = d; own = i; } });
+    if (mode && own >= 0) coords.forEach((c, i) => { if (i !== own) cut.push(c[mode]); });
+  }
+  cut.sort((x, y) => y[0] - x[0]);
+  for (const [a, b] of cut) t = t.slice(0, a) + " " + t.slice(b);
+  return t.replace(DATE_RE, " ")
     .replace(/\(\s*\)/g, "").replace(/\s+([,.;:!?])/g, "$1").replace(/([,.;:])(?:\s*[,.;:])+/g, "$1")
     .replace(/\s{2,}/g, " ").replace(/^[\s,.;:\-–|]+|[\s,;:\-–|]+$/g, "").trim();
 }
@@ -603,7 +629,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text, g) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -718,7 +744,7 @@ rows.addEventListener("click", (e) => {
   if (xs && postRef({ url: xs.href }) && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true, xs.href); }
   if (e.target.closest("[data-cleantext]")) {
     const g = state.items.find((x) => x.id === id);
-    return api("/api/edit", { id, field: "text", value: cleanText(g.text) }).then(load).catch((err) => toast(err.message, true));
+    return api("/api/edit", { id, field: "text", value: cleanText(g.text, g) }).then(load).catch((err) => toast(err.message, true));
   }
   if (e.target.closest("[data-resettext]")) {
     const g = state.items.find((x) => x.id === id);
