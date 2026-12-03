@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v45 · 03/12 12:45";
+const VERSION = "v46 · 03/12 13:50";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -349,7 +349,9 @@ function withLocal(g) {
   o.extra = store.get("sources")[g.id] || [];
   o.url = canonUrl(g.url);
   if (o.url !== g.url) { const [p, sh] = shortOf(o.url); o.platform = p; o.short = sh; }
-  o.links = [...new Set([g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra, ...auto.urls].map(canonUrl))];
+  const extraAll = store.get("sources");
+  const childLinks = o.children.flatMap((c) => { const k = base.byId.get(c); return k ? [k.url, ...(extraAll[c] || []), ...splitSources(k.text_orig).urls] : []; });
+  o.links = [...new Set([g.url, ...o.extra, ...auto.urls, ...childLinks].map(canonUrl))];
   o.in_sheet = sheet.match.get(g.id) || null;
   // "done up to here" line (set by hand, shared): posted AND fetched up to it -> handled
   o.posted = g.iso.slice(0, 16).replace("T", " ");
@@ -434,6 +436,28 @@ async function api(path, body) {
     delete m[keep];
     store.set("merged", m);
     return { ok: true, keep, merged: ids.length - 1 };
+  }
+  if (u.pathname === "/api/unmergeall") {
+    // split all rows merged into this one; a text chosen during the merge goes back to the row's own text
+    const m = store.get("merged");
+    for (const k of Object.keys(m)) if (+m[k] === +body.id) delete m[k];
+    store.set("merged", m);
+    const e = store.get("edits"), cur = e[body.id];
+    if (cur && cur.merge_text) {
+      if (cur.merge_prev != null) cur.text = cur.merge_prev; else delete cur.text;   // the text from before the merge
+      delete cur.merge_text; delete cur.merge_prev;
+      if (!Object.keys(cur).length) delete e[body.id]; store.set("edits", e);
+    }
+    return { ok: true };
+  }
+  if (u.pathname === "/api/mergetext") {
+    // the text chosen in the merge window becomes the kept row's text (marked, so undo can put it back)
+    const e = store.get("edits"), cur = e[body.id] || {};
+    if (body.text == null) { if (cur.merge_text) { delete cur.text; delete cur.merge_text; } }
+    else { if (!cur.merge_text && cur.text != null) cur.merge_prev = cur.text; cur.text = body.text; cur.merge_text = true; }
+    if (Object.keys(cur).length) e[body.id] = cur; else delete e[body.id];
+    store.set("edits", e);
+    return { ok: true };
   }
   if (u.pathname === "/api/unmerge") {
     const m = store.get("merged"); delete m[body.id]; store.set("merged", m);
@@ -595,7 +619,11 @@ $("#mapmode").addEventListener("click", (e) => { const b = e.target.closest("but
 // ---- list -------------------------------------------------------------------------------
 function srcExtra(g) {
   const link = (url, rm) => { const [p, sh] = shortOf(url); return `<span class="xsrc"><a href="${esc(url)}" target="_blank" rel="noopener"><span class="plat">${esc(p)}</span>${esc(sh)}</a>${rm}</span>`; };
-  const kids = g.children.map((c) => { const k = base.byId.get(c); return k ? link(canonUrl(k.url), `<button type="button" class="x" data-unmerge="${c}" title="Unmerge /p/${c}">×</button>`) : ""; }).join("");
+  const extraAll = store.get("sources");
+  const kids = g.children.map((c) => { const k = base.byId.get(c); if (!k) return "";
+    const more = [...(extraAll[c] || []), ...splitSources(k.text_orig).urls].map(canonUrl).filter((u) => u !== canonUrl(k.url));
+    return link(canonUrl(k.url), `<button type="button" class="x" data-unmerge="${c}" title="Unmerge /p/${c}">×</button>`)
+      + more.map((u) => link(u, `<span class="muted small" title="Source of merged row /p/${c}">/p/${c}</span>`)).join(""); }).join("");
   const extra = g.extra.map((u) => link(u, `<button type="button" class="x" data-rmsrc="${esc(u)}" title="Remove this source">×</button>`)).join("");
   const fromText = (g.auto_src || []).filter((u) => canonUrl(u) !== g.url).map((u) => link(canonUrl(u), `<span class="muted small" title="Taken from the text">text</span>`)).join("");
   const ed = state.editing;
@@ -620,6 +648,8 @@ function rowHtml(g) {
   const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · click to show the sheet row">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
     ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line">done (line)</span>` : "";
+  const mergedChip = g.children.length && !g.merged_into
+    ? `<span class="chip sent">merged ${g.children.length + 1} · <button type="button" class="chipbtn" data-unmergeall title="Split the merged rows again">undo</button></span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
@@ -629,7 +659,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text, g) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${line}${mergedChip}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text, g) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -773,7 +803,8 @@ rows.addEventListener("click", (e) => {
   if (cp) { navigator.clipboard.writeText(cp.dataset.copy).then(() => toast("Copied " + cp.dataset.copy), () => toast("Copy failed", true)); return; }
   const act = (path, body, msg) => api(path, body).then((r) => { if (msg) toast(msg(r)); return load(); }).catch((err) => toast(err.message, true));
   let t;
-  if ((t = e.target.closest("[data-mergewith]"))) return act("/api/merge", { ids: [id, +t.dataset.mergewith] }, (r) => `Merged into /p/${r.keep}`);
+  if ((t = e.target.closest("[data-mergewith]"))) return openMerge([id, +t.dataset.mergewith]);
+  if (e.target.closest("[data-unmergeall]")) return act("/api/unmergeall", { id }, () => "Merge undone");
   if ((t = e.target.closest("[data-unmerge]"))) return act("/api/unmerge", { id: +t.dataset.unmerge }, () => "Unmerged");
   if ((t = e.target.closest("[data-dismiss]"))) return act("/api/dismiss", { ids: [id] }, () => "Dismissed (Archive shows it)");
   if ((t = e.target.closest("[data-restore]"))) return act("/api/dismiss", { ids: [id], undo: true }, () => "Restored");
@@ -1026,8 +1057,39 @@ async function openSend(ids) {
   $("#confirm").focus();
 }
 $("#sendbtn").addEventListener("click", () => openSend([...state.checked]));
-$("#mergebtn").addEventListener("click", () => api("/api/merge", { ids: [...state.checked] })
-  .then((r) => { state.checked.clear(); toast(`${r.merged + 1} rows merged into /p/${r.keep}`); load(); }).catch((e) => toast(e.message, true)));
+$("#mergebtn").addEventListener("click", () => openMerge([...state.checked]));
+// merge window: the oldest row stays (time, place, geolocation); you pick which text it keeps
+let mergeIds = [];
+async function openMerge(ids) {
+  await loadBase();
+  const m = store.get("merged");
+  const rows = [...new Set(ids.map((id) => +(m[id] || id)))].map((id) => base.byId.get(id)).filter(Boolean).map(withLocal)
+    .sort((a, b) => (a.posted < b.posted ? -1 : 1));
+  if (rows.length < 2) return toast("Pick at least two different rows", true);
+  mergeIds = rows.map((g) => g.id);
+  $("#merge-title").textContent = `Merge ${rows.length} rows`;
+  $("#merge-list").innerHTML = rows.map((g, i) => `<label class="mergeopt">
+      <input type="radio" name="mergetext" value="${g.id}" ${i === 0 ? "checked" : ""}>
+      <span class="mo-head mono small">${esc(g.date)} ${esc(g.time)} · ${esc(g.town) || "—"} · ${esc(g.platform)} ${esc(g.short)}${i === 0 ? ' · <b>stays</b>' : ""}</span>
+      <span class="mo-text">${esc(g.text)}</span></label>`).join("");
+  $("#mergemodal").hidden = false;
+  $("#merge-confirm").focus();
+}
+$("#merge-cancel").addEventListener("click", () => ($("#mergemodal").hidden = true));
+$("#mergemodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#mergemodal").hidden = true; });
+$("#merge-confirm").addEventListener("click", async () => {
+  try {
+    const pick = +($("#merge-list input:checked") || {}).value;
+    const r = await api("/api/merge", { ids: mergeIds });
+    const chosen = withLocal(base.byId.get(pick));
+    const keeper = withLocal(base.byId.get(r.keep));
+    await api("/api/mergetext", { id: r.keep, text: pick && pick !== r.keep && chosen.text !== keeper.text ? chosen.text : null });
+    $("#mergemodal").hidden = true;
+    mergeIds.forEach((id) => state.checked.delete(id));
+    toast(`${r.merged + 1} rows merged into /p/${r.keep}`);
+    load();
+  } catch (e) { toast("Merge failed: " + e.message, true); }
+});
 $("#dismissbtn").addEventListener("click", () => api("/api/dismiss", { ids: [...state.checked] })
   .then((r) => { state.checked.clear(); toast(`${r.n} dismissed (Archive shows them)`); load(); }).catch((e) => toast(e.message, true)));
 $("#cancel").addEventListener("click", () => ($("#modal").hidden = true));
@@ -1083,7 +1145,9 @@ function matchSheet() {
   for (const r of sheet.rows) for (const k of r.keys) if (!byLink.has(k)) byLink.set(k, r);
   const merged = store.get("merged"), extra = store.get("sources");
   for (const g of base.items) {
-    const own = [g.url, ...Object.keys(merged).filter((k) => +merged[k] === g.id).map((c) => base.byId.get(+c)?.url), ...(extra[g.id] || []), ...splitSources(g.text_orig).urls].filter(Boolean);
+    const kidsOf = Object.keys(merged).filter((k) => +merged[k] === g.id);
+    const own = [g.url, ...(extra[g.id] || []), ...splitSources(g.text_orig).urls,
+      ...kidsOf.flatMap((c) => { const k = base.byId.get(+c); return k ? [k.url, ...(extra[c] || []), ...splitSources(k.text_orig).urls] : []; })].filter(Boolean);
     let hit = null;
     for (const u of own) { const r = byLink.get(linkKey(u)); if (r) { hit = { ...r, kind: "post", how: "same post link" }; break; } }
     if (!hit) {

@@ -206,3 +206,8 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .chip.mapref{text-decoration:none}
 .chip.mapref:hover{color:var(--text)}
 .btn.more{display:block;margin:14px auto 22px;height:38px;padding:0 18px}
+.mergeopt{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer}
+.mergeopt input{grid-row:span 2;margin-top:3px}
+.mergeopt:has(input:checked){border-color:#4a90e2;background:#14202e}
+.mo-head{color:var(--muted)}
+.mo-text{line-height:1.45;overflow-wrap:anywhere}

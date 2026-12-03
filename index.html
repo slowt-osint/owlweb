@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
 <header class="top">
@@ -76,6 +76,14 @@
   </aside>
 </div>
 
+<div id="mergemodal" class="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="merge-title">
+    <h2 id="merge-title">Merge rows</h2>
+    <p class="muted">The oldest row stays (time, place, geolocation, position); all links of the other rows become its sources. Pick the text it keeps. "undo" on the merged row splits them again.</p>
+    <div class="scroll"><div id="merge-list"></div></div>
+    <div class="actions"><button type="button" id="merge-cancel">Cancel</button><button type="button" class="primary" id="merge-confirm">Merge</button></div>
+  </div>
+</div>
 <div id="modal" class="modal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <h2 id="modal-title">Copy for the production sheet</h2>
@@ -110,6 +118,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=45"></script>
+<script src="app.js?v=46"></script>
 </body>
 </html>
