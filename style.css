@@ -199,3 +199,5 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .detail{overflow-x:hidden}
 .startbtn{height:34px;padding:0 12px;border-radius:8px;border:1px solid #2f5b46;background:#123a2c;color:#8fe3b8;font:600 12px Inter,system-ui,sans-serif;cursor:pointer}
 .startbtn[hidden]{display:none}
+.chip.mapref{text-decoration:none}
+.chip.mapref:hover{color:var(--text)}

@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v37 · 03/12 11:10";
+const VERSION = "v38 · 03/12 11:20";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -271,16 +271,20 @@ async function fetchBase() {
 // "Source: https://…", "src: https://…", "(src: …)", "Sources …": the link(s) go to the row's sources
 // (column G) and come out of the text (column F). A "Source" without a link stays as it is.
 const SRC_RE = /\(?\s*\b(?:sources?|src)\b\s*[:：\-–]?\s*((?:https?:\/\/[^\s)]+[\s,;]*)+)\)?/gi;
+// map links (how a geolocation was found: Google Maps, Google Earth, Yandex Maps) are proof, not sources:
+// out of the text (with a "Reference(s):" in front), kept as "map ref" labels, not copied to the sheet
+const MAP_RE = /(?:\b(?:references?|refs?)\b\s*[:：]?\s*)?(https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]{2,6}\/maps|maps\.google\.[a-z.]{2,6}|earth\.google\.com|(?:www\.)?yandex\.[a-z]{2,4}\/maps)[^\s)]*)/gi;
 const srcCache = new Map();
 function splitSources(text) {
   if (srcCache.has(text)) return srcCache.get(text);
-  const urls = [];
-  let t = String(text || "").replace(SRC_RE, (m, links) => {
+  const urls = [], maps = [];
+  let t = String(text || "").replace(MAP_RE, (m, u) => { maps.push(u.replace(/[.,;:!?)\]]+$/, "")); return " "; });
+  t = t.replace(SRC_RE, (m, links) => {
     for (const u of links.match(/https?:\/\/[^\s)]+/g) || []) urls.push(u.replace(/[.,;:!?)\]]+$/, ""));
     return " ";
   });
   t = t.replace(/\(\s*\)/g, "").replace(/\s+([,.;:!?])/g, "$1").replace(/\s{2,}/g, " ").replace(/[\s:;,\-–|]+$/, "").trim();
-  const r = { text: urls.length ? t : String(text || ""), urls };
+  const r = { text: urls.length || maps.length ? t : String(text || ""), urls, maps };
   srcCache.set(text, r);
   return r;
 }
@@ -295,7 +299,7 @@ function withoutLinks(text, urls) {
 function withLocal(g) {
   const ed = store.get("edits")[g.id] || {};
   const auto = splitSources(g.text_orig);
-  const o = { ...g, text_orig: auto.text, auto_src: auto.urls, town: ed.town ?? g.town_orig, text: ed.text ?? auto.text,
+  const o = { ...g, text_orig: auto.text, auto_src: auto.urls, map_refs: auto.maps, town: ed.town ?? g.town_orig, text: ed.text ?? auto.text,
               unit: store.get("units")[g.id] || "", sent: !!store.get("sent")[g.id] };
   // Front: "RU"/"UA" set by hand overrides the computed flag and becomes "Ru Position"/"Ua Position"
   o.flag_orig = g.flag_text;
@@ -572,7 +576,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources: ${esc(g.auto_src.join(" "))}">link → source</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources: ${esc(g.auto_src.join(" "))}">link → source</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
