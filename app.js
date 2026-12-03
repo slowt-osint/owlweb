@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v34 · 03/12 12:15";
+const VERSION = "v35 · 03/12 10:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -570,8 +570,16 @@ function render() {
 function doneChip() {
   const el = $("#donechip"), d = doneLine();
   el.hidden = !d || state.view === "sheet";
+  const st = $("#startbtn");
+  st.hidden = !!d || state.view === "sheet" || !sheet.lastKey;
+  if (!st.hidden) { st.textContent = `Start from newest sheet row (${keyLabel(sheet.lastKey)})`; st.title = "Set the 'done up to here' line to the newest row in the sheet: older rows count as handled (skipped or in the sheet); posts fetched after it still show."; }
   if (d) { el.querySelector(".t").textContent = `Done up to ${keyLabel(d.key)}`; el.title = `Set${d.by ? " by " + d.by : ""}${d.at ? " on " + new Date(d.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}. Rows posted (and fetched) up to then are out of To do.`; }
 }
+$("#startbtn").addEventListener("click", () => {
+  if (!sheet.lastKey) return;
+  const meta = store.get("meta"); meta.done = { key: sheet.lastKey, by: whoAmI(), at: new Date().toISOString(), from: "newest sheet row" }; store.set("meta", meta);
+  toast(`Done up to ${keyLabel(sheet.lastKey)} (newest sheet row)`); load();
+});
 $("#donechip").addEventListener("click", (e) => {
   if (!e.target.closest(".x")) return;
   const meta = store.get("meta"); delete meta.done; store.set("meta", meta);
