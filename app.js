@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v47 · 03/12 14:20";
+const VERSION = "v48 · 03/12 21:50";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -643,8 +643,8 @@ function rowHtml(g) {
   const text = ed && ed.id === g.id && ed.field === "text"
     ? `<label><span class="sr">Edit text</span><textarea class="edit-in" rows="3" data-edit="text">${esc(g.text)}</textarea></label><span class="hint">Enter saves · Shift+Enter new line · Esc cancels</span>`
     : `<span class="txt" data-dbl="text" title="Double-click to edit">${esc(g.text)}</span>`;
-  const dbl = g.double === "same" ? `<span class="chip same">Same spot · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a></span>`
-    : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)}</a></span>` : "";
+  const dbl = g.double === "same" ? `<span class="chip same">Duplicate with ${rowRef(g.double_with, true)}</span>`
+    : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · ${rowRef(g.double_with)}</span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
   const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · click to show the sheet row">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
@@ -653,12 +653,12 @@ function rowHtml(g) {
   const manualChip = g.manual ? `<span class="chip lang" title="Added by hand${g.by ? " by " + esc(g.by) : ""}">added by hand · <button type="button" class="chipbtn" data-rmmanual title="Remove this row">remove</button></span>` : "";
   const mergedChip = g.children.length && !g.merged_into
     ? `<span class="chip sent">merged ${g.children.length + 1} · <button type="button" class="chipbtn" data-unmergeall title="Split the merged rows again">undo</button></span>` : "";
-  const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
+  const status = g.merged_into ? `<span class="chip sent">merged into ${numOf(g.merged_into) ? rowRef({ id: g.merged_into }) : `<a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a>`} · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
   const opts = ['<option value="">—</option>'].concat(state.units.map((u) => `<option${u === g.unit ? " selected" : ""}>${esc(u)}</option>`)).join("");
   return `<div class="${cls}" data-id="${g.id}">
-    <div class="when"><label><span class="sr">Select</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label><span class="td"><span>${g.time}</span><span class="d">${g.date}</span></span></div>
+    <div class="when"><span class="tickrow"><label><span class="sr">Select</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label>${numOf(g.id) ? `<span class="num${g.double === "same" ? " same" : ""}" title="Number on the map">${numOf(g.id)}</span>` : ""}</span><span class="td"><span>${g.time}</span><span class="d">${g.date}</span></span></div>
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
@@ -671,6 +671,19 @@ function rowHtml(g) {
 const PAGE = 150;
 state.limit = PAGE;
 const shownItems = () => state.view === "sheet" ? state.items : state.items.slice(0, state.limit);
+// the number a row has on the map (#1 = first row of the list); cached until the list changes
+let numCache = { items: null, limit: 0, map: new Map() };
+function numOf(id) {
+  if (state.view === "sheet") return 0;
+  if (numCache.items !== state.items || numCache.limit !== state.limit)
+    numCache = { items: state.items, limit: state.limit, map: new Map(shownItems().map((g, i) => [g.id, i + 1])) };
+  return numCache.map.get(id) || 0;
+}
+// "#17" link to another row, or its time/source when it isn't in the list (done, in sheet, past "Show more")
+function rowRef(w, withShort) {
+  const n = numOf(w.id);
+  return `<a href="#/p/${w.id}" data-open="${w.id}"${n ? ` title="${esc(w.time)} · ${esc(w.short || "")}"` : ""}>${n ? "#" + n : esc(w.time) + (withShort && w.short ? " · " + esc(w.short) : "")}</a>`;
+}
 function rowFor(g) { return g.sheet ? sheetRowHtml(g) : rowHtml(g); }
 function rerenderRow(id) {
   const el = document.querySelector(`.row[data-id="${id}"]`), g = state.items.find((x) => x.id === id);
@@ -993,8 +1006,8 @@ async function openDetail(id, push, showPost, previewUrl) {
   map.flyTo([g.lat, g.lon], 14, { duration: 0.8 });
   if (mapMode === "owl") owlGo(g);
   const link = `${location.origin}${location.pathname}#/p/${g.id}`;
-  const dbl = g.double === "same" ? `Same spot as <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 72 h).`
-    : g.double === "near" ? `${g.double_with.meters} m from <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 24 h).`
+  const dbl = g.double === "same" ? `Duplicate with ${numOf(g.double_with.id) ? "#" + numOf(g.double_with.id) + ": " : ""}<a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (same spot within 72 h).`
+    : g.double === "near" ? `${g.double_with.meters} m from ${numOf(g.double_with.id) ? "#" + numOf(g.double_with.id) + ": " : ""}<a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)} · ${esc(g.double_with.short)}</a> (within 24 h).`
     : "No same spot in 72 h, nothing within 200 m in 24 h.";
   const shownUrl = previewUrl ? canonUrl(previewUrl) : g.url;
   const emb = postRef({ url: shownUrl });

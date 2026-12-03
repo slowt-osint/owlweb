@@ -38,6 +38,10 @@ button{font:inherit}
 .when{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:"JetBrains Mono",monospace;font-size:13px}
 .when .td{display:flex;flex-direction:column;gap:2px}
 .when input{margin:0}
+.tickrow{display:flex;align-items:center;gap:6px}
+.num{min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:#3a7bd5;color:#fff;font:600 11px Inter,sans-serif;display:inline-flex;align-items:center;justify-content:center}
+.num.same{background:#c2453d}
+.row.sel .num{background:var(--accent)}
 .when .d{color:var(--muted)}
 .where{display:flex;flex-direction:column;gap:3px;min-width:0}
 .town{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:text}
