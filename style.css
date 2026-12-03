@@ -191,3 +191,6 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .donechip[hidden]{display:none}
 .donechip .x{border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
 .donechip .x:hover{color:#ffb7ae}
+/* the detail panel covers the map: hide the map's own buttons (zoom, layers) while it's open */
+.mapwrap.detail-open .leaflet-control-container{display:none}
+.detail{z-index:1001}
