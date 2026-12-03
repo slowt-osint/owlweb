@@ -2,9 +2,9 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v19 · 03/12 09:00";
+const VERSION = "v20 · 03/12 09:20";
 
-const state = { doubles: false, archive: false, q: "",
+const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -199,8 +199,18 @@ map.on("baselayerchange", (e) => { try { localStorage.setItem("owl.base", e.name
 const pins = L.layerGroup().addTo(map);
 api("/api/frontline").then((d) => d.line.length && L.polyline(d.line, { color: "#e8743b", weight: 2, dashArray: "6 5" }).addTo(map)).catch(() => {});
 
+const dotRenderer = L.canvas({ padding: 0.5 });
 function drawPins() {
   pins.clearLayers();
+  if (state.view === "sheet") {   // up to ~2,000 sheet rows: light dots instead of numbered pins
+    state.items.forEach((g) => {
+      const sel = g.id === state.selected;
+      L.circleMarker([g.lat, g.lon], { renderer: dotRenderer, radius: sel ? 8 : 4, weight: sel ? 3 : 1,
+        color: sel ? "#fff" : "#0b0e12", fillColor: g.side === "RU" ? "#e8743b" : g.side === "UA" ? "#4a90e2" : "#9aa4b2", fillOpacity: 0.9 })
+        .bindTooltip(`${g.date} ${g.time} · ${g.town}`).on("click", () => select(g.id, true)).addTo(pins);
+    });
+    return;
+  }
   state.items.forEach((g, i) => {
     const sel = g.id === state.selected;
     const icon = L.divIcon({ className: "", iconSize: sel ? [34, 34] : [26, 26],
@@ -222,6 +232,7 @@ try { if (localStorage.getItem("owl.mapmode") === "pins") mapMode = "pins"; } ca
 // centred on the spot, so the ring stays right. "Explore map" lifts the shield (the ring hides, because
 // dragging moves the map under it); "Back to spot" puts it back.
 let owlZoom = VIEWER_ZOOM;
+const findGeo = (id) => state.items.find((x) => x.id === id) || (base && base.byId.get(id));
 function owlGo(g, force) {
   if (!g || (owlAt === g.id && !force)) return;
   if (owlAt !== g.id) owlZoom = VIEWER_ZOOM;
@@ -236,7 +247,7 @@ function owlZoomBy(n) {
   const z = Math.max(3, Math.min(17, owlZoom + n));
   if (z === owlZoom) return;
   owlZoom = z;
-  owlGo(base && base.byId.get(owlAt), true);
+  owlGo(findGeo(owlAt), true);
 }
 let wheelAcc = 0, wheelT;
 $("#owlshield").addEventListener("wheel", (e) => {
@@ -251,7 +262,7 @@ $("#owlring").addEventListener("click", () => owlZoomBy(2));
 $("#owlin").addEventListener("click", () => owlZoomBy(1));
 $("#owlout").addEventListener("click", () => owlZoomBy(-1));
 $("#owlexplore").addEventListener("click", () => $(".mapwrap").classList.add("moved"));
-$("#owlback").addEventListener("click", () => owlGo(base && base.byId.get(owlAt), true));
+$("#owlback").addEventListener("click", () => owlGo(findGeo(owlAt), true));
 function setMapMode(m) {
   mapMode = m;
   try { localStorage.setItem("owl.mapmode", m); } catch {}
@@ -286,7 +297,7 @@ function rowHtml(g) {
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)}</a></span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" title="Production sheet, geolocation row ${g.in_sheet.row}: ${esc(g.in_sheet.how)}">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" title="Production sheet, current layer row ${g.in_sheet.row}: ${esc(g.in_sheet.how)}">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
@@ -303,8 +314,11 @@ function rowHtml(g) {
 }
 
 function render() {
-  $("#rows").innerHTML = state.items.length ? state.items.map(rowHtml).join("")
-    : `<p class="muted" style="padding:24px 20px">${state.archive || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Turn on Archive to see rows already copied."}</p>`;
+  const empty = state.view === "sheet"
+    ? (!sheet.cfg || !sheetId(sheet.cfg.link) ? "Set the production sheet first (Sheet button, top right)." : sheet.error ? "Could not read the sheet: " + esc(sheet.error) : state.q ? "No sheet rows match." : "Loading the sheet…")
+    : state.view === "archive" || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Archive shows rows already copied.";
+  $("#rows").innerHTML = state.items.length ? state.items.map((g) => g.sheet ? sheetRowHtml(g) : rowHtml(g)).join("")
+    : `<p class="muted" style="padding:24px 20px">${empty}</p>`;
   const n = state.checked.size;
   $("#selcount").textContent = n ? `${n} row${n === 1 ? "" : "s"} selected` : "No rows selected";
   $("#sendbtn").disabled = !n;
@@ -316,12 +330,20 @@ function render() {
 }
 
 async function load() {
-  // Default: only rows still to process (not copied yet). Archive: everything in the export.
-  const p = new URLSearchParams({ doubles: state.doubles ? 1 : 0, hide_sent: state.archive ? 0 : 1, q: state.q });
+  // To do: rows still to process (not copied yet). Archive: everything in the export.
+  // Sheet: the production sheet's current-layer rows (column I = C), read-only.
+  if (state.view === "sheet") {
+    const n = state.q.trim().toLowerCase();
+    const all = sheet.rows.map(sheetItem).filter(Boolean).reverse();   // newest first
+    state.items = n ? all.filter((g) => g.search.includes(n)) : all;
+    $("#count").textContent = `${state.items.length} in sheet (C)`;
+    return render();
+  }
+  const p = new URLSearchParams({ doubles: state.doubles ? 1 : 0, hide_sent: state.view === "todo" ? 1 : 0, q: state.q });
   try {
     const d = await api("/api/geos?" + p);
     state.items = d.items;
-    $("#count").textContent = state.archive ? `${d.total} geolocations` : `${d.total} to process`;
+    $("#count").textContent = state.view === "archive" ? `${d.total} geolocations` : `${d.total} to process`;
     render();
   } catch (e) { toast("Could not load: " + e.message, true); }
 }
@@ -400,9 +422,14 @@ rows.addEventListener("focusout", (e) => {
 });
 
 // filters
-for (const [id, key] of [["#doubles", "doubles"], ["#archive", "archive"]]) {
-  $(id).addEventListener("click", () => { state[key] = !state[key]; $(id).setAttribute("aria-pressed", state[key]); load(); });
-}
+$("#doubles").addEventListener("click", () => { state.doubles = !state.doubles; $("#doubles").setAttribute("aria-pressed", state.doubles); load(); });
+$("#view").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  $("#view").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  state.view = b.dataset.v; state.checked.clear(); state.selected = null;
+  $("#doubles").disabled = state.view === "sheet";
+  load();
+});
 let qt; $("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; load(); }, 250); });
 
 // ---- detail (short link /p/<id>) -----------------------------------------------------------
@@ -614,7 +641,7 @@ async function fetchFirst(urls) {
 // public code. "in sheet" = the sheet has the same post link; "spot in sheet" = another post, but a
 // geolocation within SHEET_METERS on the same or next/previous day (probably the same event).
 const SHEET_METERS = 50;
-const SHEET_TAIL = 2000;   // the sheet has ~66,000 rows, newest at the bottom: only the last rows are read
+// The sheet has ~66,000 rows; only the current map layer (column I = "C", under My Maps' 2,000 limit) is read.
 const sheet = { cfg: null, rows: [], match: new Map(), at: null, error: null };
 try { sheet.cfg = JSON.parse(localStorage.getItem("owl.sheet")) || null; } catch {}
 const sheetId = (link) => (/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(link || "") || [])[1] || null;
@@ -667,12 +694,39 @@ function matchSheet() {
     if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, kind: hit.kind });
   }
 }
+function sheetYear(ddmm) {
+  // the sheet has DD/MM only: this year, unless that date is still ahead (then last year)
+  const m = /^(\d{1,2})\/(\d{1,2})/.exec(ddmm || ""), now = new Date();
+  if (!m) return now.getFullYear();
+  return new Date(now.getFullYear(), +m[2] - 1, +m[1]) > new Date(now.getTime() + 864e5) ? now.getFullYear() - 1 : now.getFullYear();
+}
+function sheetItem(r) {
+  if (r.lat == null) return null;
+  const m = /^(\d{1,2})\/(\d{1,2})/.exec(r.date || "");
+  const day = m ? `${sheetYear(r.date)}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+  const side = /^ru/i.test(r.flag) ? "RU" : /^ua/i.test(r.flag) ? "UA" : "";
+  return { sheet: true, id: -r.row, lat: r.lat, lon: r.lon, date: r.date, time: r.time, town: r.town, geo: r.geo,
+           side, km: null, flag_text: r.flag, text: r.text, links: r.links, who: r.who, comment: r.comment, unit: r.unit, double: "",
+           viewer_url: `${VIEWER}#d=${day}&map=14/${r.lat.toFixed(4)}/${r.lon.toFixed(4)}`,
+           search: [r.date, r.town, r.geo, r.flag, r.text, r.who, r.comment, r.unit, ...r.links].join(" ").toLowerCase() };
+}
+function sheetRowHtml(g) {
+  const links = g.links.map((u) => { const [p, sh] = shortOf(u); return `<span class="xsrc"><a href="${esc(u)}" target="_blank" rel="noopener"><span class="plat">${esc(p)}</span>${esc(sh)}</a></span>`; }).join("");
+  return `<div class="grid row sheetrow${g.id === state.selected ? " sel" : ""}" data-id="${g.id}">
+    <div class="when"><span class="td"><span>${esc(g.time)}</span><span class="d">${esc(g.date)}</span></span></div>
+    <div class="where"><span class="townrow"><span class="town" title="${esc(g.town)}">${esc(g.town) || "—"}</span></span><button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}">copy geo</button></div>
+    <div class="frontcell">${g.side ? `<span class="flag"><span class="s ${g.side}">${g.side}</span><span class="k b0">position</span></span>` : `<span class="muted small">${esc(g.flag_text) || "—"}</span>`}</div>
+    <div class="textcell"><span class="txt">${esc(g.text)}</span><div class="chips">${g.who ? `<span class="chip lang">by ${esc(g.who)}</span>` : ""}${g.comment ? `<span class="chip edited">${esc(g.comment)}</span>` : ""}</div></div>
+    <div>${g.unit ? `<span class="chip unit">${esc(g.unit)}</span>` : '<span class="muted">—</span>'}</div>
+    <div class="src">${links || '<span class="muted">—</span>'}</div>
+  </div>`;
+}
 function sheetBtn() {
   const b = $("#sheetbtn");
   b.className = "statusbtn" + (sheet.error ? " bad" : sheet.rows.length ? " ok" : "");
   b.title = !sheet.cfg ? "Set the production sheet to see which rows are already in it"
     : sheet.error ? "Sheet: " + sheet.error
-    : `last ${sheet.rows.length} of ${sheet.total || "?"} sheet rows read at ${sheet.at ? sheet.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "?"} · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot`;
+    : `${sheet.rows.length} current-layer (C) rows read at ${sheet.at ? sheet.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "?"} · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot`;
 }
 async function loadSheet() {
   sheet.error = null;
@@ -680,29 +734,27 @@ async function loadSheet() {
   if (!id) { sheet.rows = []; matchSheet(); sheetBtn(); return; }
   try {
     const tab = sheet.cfg.tab || "Logs 2023-2026";
-    const cnt = await gviz(id, tab, "select count(D) where D is not null");
-    const total = +(cnt.rows[0] && cnt.rows[0].c[0] && cnt.rows[0].c[0].v) || 0;
-    const skip = Math.max(0, total - SHEET_TAIL);
-    const t = await gviz(id, tab, `select A, B, C, D, G where D is not null offset ${skip}`);
-    sheet.total = total;
+    const t = await gviz(id, tab, "select A, B, C, D, E, F, G, J, K, L where I = 'C' and D is not null");
+    sheet.total = t.rows.length;
     sheet.rows = t.rows.map((r, i) => {
-      const [a, b, c, d, g] = r.c.map(cellText);
+      const [a, b, c, d, e, f, g, j, k, l] = r.c.map(cellText);
       const m = /(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)/.exec(d);
-      return { row: skip + i + 1, date: a, time: b, town: c, lat: m ? +m[1] : null, lon: m ? +m[2] : null,
-               keys: (g.match(/https?:\/\/\S+/g) || []).map(linkKey) };
+      const links = g.match(/https?:\/\/\S+/g) || [];
+      return { row: i + 1, date: a, time: b, town: c, geo: d, flag: e, text: f, who: j, comment: k, unit: l, links,
+               lat: m ? +m[1] : null, lon: m ? +m[2] : null, keys: links.map(linkKey) };
     });
     sheet.at = new Date();
   } catch (e) { sheet.error = e.message; }
   await loadBase().catch(() => {});
   matchSheet(); sheetBtn();
-  if (state.items.length) load();
+  load();
 }
 function openSheetSettings() {
   $("#sheet-link").value = (sheet.cfg && sheet.cfg.link) || "";
   $("#sheet-tab").value = (sheet.cfg && sheet.cfg.tab) || "Logs 2023-2026";
   $("#sheet-name").value = (sheet.cfg && sheet.cfg.name) || "";
   $("#sheet-info").textContent = sheet.error ? "Last check: " + sheet.error
-    : sheet.rows.length ? `Last check: the last ${sheet.rows.length} of ${sheet.total} rows with a geolocation; ${sheet.match.size} matches.` : "";
+    : sheet.rows.length ? `Last check: ${sheet.rows.length} current-layer (C) rows; ${sheet.match.size} matches with the exported rows.` : "";
   $("#sheetmodal").hidden = false; $("#sheet-link").focus();
 }
 $("#sheetbtn").addEventListener("click", openSheetSettings);
