@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <header class="top">
@@ -85,7 +85,7 @@
 <div id="sheetmodal" class="modal" hidden>
   <div class="dialog small" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <h2 id="sheet-title">Production sheet check</h2>
-    <p class="muted">Rows that are already in this sheet get an "in sheet" label: same post link, or a geolocation within 50 m on the same day (±1). The sheet is only read, and only works when it's shared as "anyone with the link can view". The link is saved in this browser only.</p>
+    <p class="muted">"in sheet": the sheet has the same post link. "spot in sheet": another post, but the sheet has a geolocation within 50 m on the same day (±1). Only the last 2,000 rows are read (newest at the bottom). The sheet is only read, and only works when it's shared as "anyone with the link can view". The link is saved in this browser only.</p>
     <label class="field"><span>Sheet link</span><input id="sheet-link" type="url" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
     <label class="field"><span>Tab</span><input id="sheet-tab" type="text" placeholder="Logs 2023-2026"></label>
     <p class="muted small" id="sheet-info"></p>
@@ -95,6 +95,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

@@ -173,3 +173,4 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .field{display:flex;flex-direction:column;gap:6px;margin:12px 0}
 .field span{font-size:12px;color:var(--muted);font-weight:600}
 .field input{height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--text);font:inherit}
+.chip.spotsheet{background:#3a2d12;color:#ffd38a;border-color:#5c4518}

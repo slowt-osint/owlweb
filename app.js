@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v17 · 03/12 08:40";
+const VERSION = "v18 · 03/12 08:50";
 
 const state = { doubles: false, archive: false, q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -268,7 +268,7 @@ function srcExtra(g) {
   return kids + extra + add;
 }
 function rowHtml(g) {
-  const cls = ["grid", "row", g.dismissed || g.merged_into ? "sent" : "", g.in_sheet ? "insheet" : "", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
+  const cls = ["grid", "row", g.dismissed || g.merged_into ? "sent" : "", g.in_sheet && g.in_sheet.kind === "post" ? "insheet" : "", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
   const ed = state.editing;
   const town = ed && ed.id === g.id && ed.field === "town"
     ? `<label><span class="sr">Edit town</span><input class="edit-in" data-edit="town" value="${esc(g.town)}"></label>`
@@ -280,7 +280,7 @@ function rowHtml(g) {
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)}</a></span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip insheet" title="Production sheet row ${g.in_sheet.row}: ${esc(g.in_sheet.how)}">in sheet · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" title="Production sheet, geolocation row ${g.in_sheet.row}: ${esc(g.in_sheet.how)}">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
@@ -605,9 +605,10 @@ async function fetchFirst(urls) {
 // ---- production sheet check -------------------------------------------------------------
 // Reads the production sheet read-only through Google's public "gviz" endpoint (works only when the
 // sheet is shared as "anyone with the link can view"). The link is stored in this browser, not in the
-// public code. A row counts as "in sheet" when the sheet has the same post link, or a geolocation
-// within SHEET_METERS on the same or next/previous day.
+// public code. "in sheet" = the sheet has the same post link; "spot in sheet" = another post, but a
+// geolocation within SHEET_METERS on the same or next/previous day (probably the same event).
 const SHEET_METERS = 50;
+const SHEET_TAIL = 2000;   // the sheet has ~66,000 rows, newest at the bottom: only the last rows are read
 const sheet = { cfg: null, rows: [], match: new Map(), at: null, error: null };
 try { sheet.cfg = JSON.parse(localStorage.getItem("owl.sheet")) || null; } catch {}
 const sheetId = (link) => (/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(link || "") || [])[1] || null;
@@ -644,7 +645,7 @@ function matchSheet() {
   for (const g of base.items) {
     const own = [g.url, ...Object.keys(merged).filter((k) => +merged[k] === g.id).map((c) => base.byId.get(+c)?.url), ...(extra[g.id] || [])].filter(Boolean);
     let hit = null;
-    for (const u of own) { const r = byLink.get(linkKey(u)); if (r) { hit = { ...r, how: "same post link" }; break; } }
+    for (const u of own) { const r = byLink.get(linkKey(u)); if (r) { hit = { ...r, kind: "post", how: "same post link" }; break; } }
     if (!hit) {
       const year = new Date(g.iso).getFullYear(), d0 = dayNum(g.date, year);
       let best = null;
@@ -655,9 +656,9 @@ function matchSheet() {
         const m = Math.round(Math.hypot((r.lon - g.lon) * 111320 * Math.cos(g.lat * Math.PI / 180), (r.lat - g.lat) * 110570));
         if (m <= SHEET_METERS && (!best || m < best.m)) best = { ...r, m };
       }
-      if (best) hit = { ...best, how: best.m < 2 ? "same geolocation" : `geolocation ${best.m} m away` };
+      if (best) hit = { ...best, kind: "spot", how: (best.m < 2 ? "same geolocation" : `geolocation ${best.m} m away`) + ", other source" };
     }
-    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row });
+    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, kind: hit.kind });
   }
 }
 function sheetBtn() {
@@ -665,18 +666,23 @@ function sheetBtn() {
   b.className = "statusbtn" + (sheet.error ? " bad" : sheet.rows.length ? " ok" : "");
   b.title = !sheet.cfg ? "Set the production sheet to see which rows are already in it"
     : sheet.error ? "Sheet: " + sheet.error
-    : `${sheet.rows.length} sheet rows read at ${sheet.at ? sheet.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "?"} · ${sheet.match.size} of the exported rows are in it`;
+    : `last ${sheet.rows.length} of ${sheet.total || "?"} sheet rows read at ${sheet.at ? sheet.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "?"} · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot`;
 }
 async function loadSheet() {
   sheet.error = null;
   const id = sheet.cfg && sheetId(sheet.cfg.link);
   if (!id) { sheet.rows = []; matchSheet(); sheetBtn(); return; }
   try {
-    const t = await gviz(id, sheet.cfg.tab || "Logs 2023-2026", "select A, B, C, D, G where D is not null");
+    const tab = sheet.cfg.tab || "Logs 2023-2026";
+    const cnt = await gviz(id, tab, "select count(D) where D is not null");
+    const total = +(cnt.rows[0] && cnt.rows[0].c[0] && cnt.rows[0].c[0].v) || 0;
+    const skip = Math.max(0, total - SHEET_TAIL);
+    const t = await gviz(id, tab, `select A, B, C, D, G where D is not null offset ${skip}`);
+    sheet.total = total;
     sheet.rows = t.rows.map((r, i) => {
       const [a, b, c, d, g] = r.c.map(cellText);
       const m = /(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)/.exec(d);
-      return { row: i + 2, date: a, time: b, town: c, lat: m ? +m[1] : null, lon: m ? +m[2] : null,
+      return { row: skip + i + 1, date: a, time: b, town: c, lat: m ? +m[1] : null, lon: m ? +m[2] : null,
                keys: (g.match(/https?:\/\/\S+/g) || []).map(linkKey) };
     });
     sheet.at = new Date();
@@ -689,7 +695,7 @@ function openSheetSettings() {
   $("#sheet-link").value = (sheet.cfg && sheet.cfg.link) || "";
   $("#sheet-tab").value = (sheet.cfg && sheet.cfg.tab) || "Logs 2023-2026";
   $("#sheet-info").textContent = sheet.error ? "Last check: " + sheet.error
-    : sheet.rows.length ? `Last check: ${sheet.rows.length} rows with a geolocation, ${sheet.match.size} matches.` : "";
+    : sheet.rows.length ? `Last check: the last ${sheet.rows.length} of ${sheet.total} rows with a geolocation; ${sheet.match.size} matches.` : "";
   $("#sheetmodal").hidden = false; $("#sheet-link").focus();
 }
 $("#sheetbtn").addEventListener("click", openSheetSettings);
