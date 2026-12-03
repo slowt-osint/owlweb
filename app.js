@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v40 · 03/12 11:45";
+const VERSION = "v41 · 03/12 11:55";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -669,7 +669,14 @@ async function load() {
   } catch (e) { toast("Could not load: " + e.message, true); }
 }
 
+let detailOpen = null;   // {id, showPost} while the right-hand panel is open
 function select(id, scroll) {
+  // panel open on another row: the panel follows the selection (same kind: post preview or details)
+  if (detailOpen && detailOpen.id !== id && state.items.some((x) => x.id === id && !x.sheet)) {
+    openDetail(id, true, detailOpen.showPost);
+    if (scroll) document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
   const prev = state.selected;
   state.selected = id;
   if (state.editing) render();
@@ -885,7 +892,9 @@ async function openDetail(id, push, showPost, previewUrl) {
   let g;
   try { g = await api("/api/geo/" + id); } catch (e) { return toast("Not found: /p/" + id, true); }
   if (push) history.pushState({ id }, "", "#/p/" + id);
-  state.selected = id; render();
+  const prev = state.selected; state.selected = id;
+  if (state.editing) render(); else { rerenderRow(prev); rerenderRow(id); updatePin(prev); updatePin(id); }
+  detailOpen = { id, showPost: !!showPost };
   map.flyTo([g.lat, g.lon], 14, { duration: 0.8 });
   if (mapMode === "owl") owlGo(g);
   const link = `${location.origin}${location.pathname}#/p/${g.id}`;
@@ -924,6 +933,7 @@ async function openDetail(id, push, showPost, previewUrl) {
   if (pb) loadPreview({ ...g, url: shownUrl }, pb);
 }
 function closeDetail(push) {
+  detailOpen = null;
   $("#detail").hidden = true;
   $("#detail").replaceChildren();
   $(".mapwrap").classList.remove("detail-open");
