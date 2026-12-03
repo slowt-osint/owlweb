@@ -33,7 +33,6 @@ button{font:inherit}
 .row:hover{background:#151b22}
 .row.same{background:#21171a}
 .row.sel{background:#1b2633}
-.row.near .txt{font-weight:700}
 .row.sent{opacity:.55}
 .row input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);margin:2px 0 0}
 .when{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:"JetBrains Mono",monospace;font-size:13px}
@@ -115,7 +114,7 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .dialog .scroll{overflow:auto;border:1px solid var(--line);border-radius:8px}
 .prev{display:grid;grid-template-columns:60px 54px minmax(130px,1fr) 170px 130px minmax(260px,3fr) 120px 150px;gap:0 10px;padding:10px 12px;border-bottom:1px solid #1d232b;min-width:1060px;font-size:13px}
 .prev.head{background:#0f1216;color:var(--muted);font-weight:600;font-size:12px}
-.prev.same{background:#21171a}.prev.near{font-weight:700}
+.prev.same{background:#21171a}
 .prev a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .actions{display:flex;justify-content:flex-end;gap:10px}
 .actions button:not(.primary){height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--text);cursor:pointer}
