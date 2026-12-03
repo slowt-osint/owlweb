@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v33 · 03/12 11:45";
+const VERSION = "v34 · 03/12 12:15";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -23,15 +23,29 @@ const flagHtml = (g) => { const [c, t] = band(g.km); return `<span class="flag">
 // Static version for GitHub Pages: reads data/geos.json (made by export_json.py). Edits, units and "copied" marks are kept in this browser only (localStorage).
 // Nothing is sent anywhere: "copy" puts tab-separated rows on the clipboard to paste into a sheet.
 const DATA = window.OWL_DATA || "data/";
+// Live files from the ProDesk (status.json, geos.json) are force-pushed to the repo's "data" branch
+// (one commit, so no history and no Pages rebuild each time) and read from raw.githubusercontent.com
+// (cached up to ~5 min). Until they exist, or when testing locally, the copy in data/ here is used.
+const LIVE_DATA = location.hostname.endsWith(".github.io")
+  ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/data/` : null;
+async function fetchFirst(urls) {
+  for (const u of urls) {
+    try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
+  }
+  throw new Error("not found");
+}
 // ---- shared storage (GitHub) ---------------------------------------------------------------
 // Without a key: decisions are kept in this browser only (localStorage), as before.
 // With a key (fine-grained token, owlweb only, Contents read/write, pasted via the Sync button):
-// decisions live in decisions.json on the branch "work" of the repo, saved through GitHub's API.
-// Each save is a commit. If someone else saved in between, GitHub refuses (sha changed): the page
-// reloads the file, re-applies only the entries it changed, and saves again. Checked every minute.
-const GH_REPO = "slowt-osint/owlweb", GH_BRANCH = "work", GH_FILE = "decisions.json";
-const SHARED = ["edits", "units", "sent", "dismissed", "merged", "sources", "meta"];   // meta.done = "done up to here" line
-const sync = { token: null, user: null, data: null, base: null, sha: null, etag: null, state: "local", error: null, timer: null, saving: false };
+// decisions live on the branch "work" of the repo, one file per week of the post
+// (decisions/2026-W49.json) plus decisions/meta.json (the "done up to here" line). Only the weeks
+// covered by the current export are loaded; a click saves only the week file(s) it touched.
+// Each save is a commit. If someone else saved that file in between, GitHub refuses (sha changed):
+// the page reloads that file, re-applies only its own changed entries, and saves again.
+const GH_REPO = "slowt-osint/owlweb", GH_BRANCH = "work", GH_DIR = "decisions", OLD_FILE = "decisions.json", META_FILE = "decisions/meta.json";
+const WEEKLY = ["edits", "units", "sent", "dismissed", "merged", "sources"];
+const SHARED = [...WEEKLY, "meta"];   // meta.done = "done up to here" line
+const sync = { token: null, user: null, data: null, base: null, files: {}, where: {}, state: "local", error: null, timer: null, saving: false };
 try { sync.token = localStorage.getItem("owl.ghtoken") || null; } catch {}
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const emptyShared = () => Object.fromEntries(SHARED.map((k) => [k, {}]));
@@ -66,16 +80,46 @@ async function ensureBranch() {
   const main = await gh(`repos/${GH_REPO}/git/ref/heads/main`);
   await gh(`repos/${GH_REPO}/git/refs`, { method: "POST", body: { ref: `refs/heads/${GH_BRANCH}`, sha: main.data.object.sha } });
 }
-async function fetchRemote(useEtag) {
+// ISO week of a date "YYYY-MM-DD" -> "2026-W49"
+function isoWeek(ymd) {
+  const d = new Date(ymd.slice(0, 10) + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + 3);           // the Thursday of that week
+  const y = d.getUTCFullYear();
+  return `${y}-W${String(1 + Math.floor((d - Date.UTC(y, 0, 1)) / (7 * 864e5))).padStart(2, "0")}`;
+}
+const weekFile = (ymd) => `${GH_DIR}/${isoWeek(ymd)}.json`;
+function fileFor(k, id) {
+  if (k === "meta") return META_FILE;
+  const known = sync.where[k + "|" + id]; if (known) return known;
+  const g = base && base.byId.get(+id);
+  return g ? weekFile(g.iso) : `${GH_DIR}/other.json`;
+}
+function neededFiles() {
+  // the weeks covered by the export (oldest row .. today) + meta
+  const out = new Set([META_FILE]);
+  const days = base && base.items.length ? base.items.map((g) => g.iso.slice(0, 10)).sort() : [];
+  const today = new Date().toISOString().slice(0, 10);
+  for (let t = Date.parse((days[0] || today) + "T00:00:00Z"); t <= Date.parse(today + "T00:00:00Z") + 864e5; t += 864e5) out.add(weekFile(new Date(t).toISOString()));
+  return [...out];
+}
+async function fetchFile(path, useEtag) {
+  const f = sync.files[path];
   let r;
   try {
-    r = await gh(`repos/${GH_REPO}/contents/${GH_FILE}?ref=${GH_BRANCH}`, useEtag && sync.etag ? { headers: { "If-None-Match": sync.etag } } : {});
-  } catch (e) { if (e.status === 404) return { data: emptyShared(), sha: null, etag: null }; throw e; }
+    r = await gh(`repos/${GH_REPO}/contents/${path}?ref=${GH_BRANCH}`, useEtag && f && f.etag ? { headers: { "If-None-Match": f.etag } } : {});
+  } catch (e) { if (e.status === 404) return { data: {}, sha: null, etag: null }; throw e; }
   if (r.notModified) return null;
   let text = r.data.content && r.data.encoding === "base64" ? b64dec(r.data.content) : "";
-  if (!text && r.data.size > 0) text = (await gh(`repos/${GH_REPO}/contents/${GH_FILE}?ref=${GH_BRANCH}`, { accept: "application/vnd.github.raw+json" })).data;
-  const data = { ...emptyShared(), ...(typeof text === "string" ? JSON.parse(text || "{}") : text) };
-  return { data, sha: r.data.sha, etag: r.etag };
+  if (!text && r.data.size > 0) text = (await gh(`repos/${GH_REPO}/contents/${path}?ref=${GH_BRANCH}`, { accept: "application/vnd.github.raw+json" })).data;
+  return { data: typeof text === "string" ? JSON.parse(text || "{}") : text, sha: r.data.sha, etag: r.etag };
+}
+function rebuild() {
+  // merged view of all loaded files (what the page reads), and which file each entry lives in
+  sync.data = emptyShared(); sync.where = {};
+  for (const [path, f] of Object.entries(sync.files)) {
+    for (const k of SHARED) for (const [id, v] of Object.entries((f.data && f.data[k]) || {})) { sync.data[k][id] = v; sync.where[k + "|" + id] = path; }
+  }
+  sync.base = clone(sync.data);
 }
 function changesBetween(now, before) {
   const out = [];
@@ -88,72 +132,108 @@ function changesBetween(now, before) {
   return out;
 }
 function applyChanges(target, changes) {
-  for (const { k, id, val } of changes) { target[k] = target[k] || {}; if (val === undefined) delete target[k][id]; else target[k][id] = val; }
+  for (const { k, id, val } of changes) {
+    target[k] = target[k] || {};
+    if (val === undefined) delete target[k][id]; else target[k][id] = val;
+    if (!Object.keys(target[k]).length) delete target[k];
+  }
   return target;
 }
-function commitMessage(changes) {
+function commitMessage(changes, path) {
   const names = { edits: "edit", units: "unit", sent: "copied", dismissed: "dismiss", merged: "merge", sources: "source", meta: "set" };
   const parts = [...new Set(changes.map((c) => `${names[c.k]} ${c.id}`))];
-  return `owlweb: ${parts.slice(0, 6).join(", ")}${parts.length > 6 ? ` +${parts.length - 6} more` : ""}${whoAmI() ? ` (${whoAmI()})` : ""}`;
+  return `owlweb: ${parts.slice(0, 6).join(", ")}${parts.length > 6 ? ` +${parts.length - 6} more` : ""} [${path.split("/").pop().replace(".json", "")}]${whoAmI() ? ` (${whoAmI()})` : ""}`;
 }
 function setSync(st, err) { sync.state = st; sync.error = err || null; syncBtn(); }
 function scheduleSave() { setSync("unsaved"); clearTimeout(sync.timer); sync.timer = setTimeout(saveNow, 800); }
+async function saveFile(path, list) {
+  for (let attempt = 0; ; attempt++) {
+    const f = sync.files[path] || (sync.files[path] = { data: {}, sha: null, etag: null });
+    const next = applyChanges(clone(f.data || {}), list);
+    try {
+      const r = await gh(`repos/${GH_REPO}/contents/${path}`, { method: "PUT", body: {
+        message: commitMessage(list, path), branch: GH_BRANCH, content: b64enc(JSON.stringify(next)), ...(f.sha ? { sha: f.sha } : {}) } });
+      f.data = next; f.sha = r.data.content.sha; f.etag = null;
+      applyChanges(sync.base, list);
+      for (const c of list) sync.where[c.k + "|" + c.id] = path;
+      return;
+    } catch (e) {
+      if ((e.status !== 409 && e.status !== 422) || attempt >= 3) throw e;
+      // someone else saved this file first: take theirs (also into the page), put our changes on top, retry
+      const remote = await fetchFile(path, false);
+      const mine = new Set(list.map((c) => c.k + "|" + c.id));
+      for (const k of SHARED) for (const [id, v] of Object.entries((remote.data && remote.data[k]) || {})) {
+        sync.base[k][id] = v; sync.where[k + "|" + id] = path;
+        if (!mine.has(k + "|" + id)) sync.data[k][id] = v;
+      }
+      sync.files[path] = remote;
+    }
+  }
+}
 async function saveNow() {
   if (!sync.data || sync.saving) return;
-  let changes = changesBetween(sync.data, sync.base);
+  const changes = changesBetween(sync.data, sync.base);
   if (!changes.length) return setSync("ok");
   sync.saving = true; setSync("saving");
   try {
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const sending = clone(sync.data);
-      try {
-        const r = await gh(`repos/${GH_REPO}/contents/${GH_FILE}`, { method: "PUT", body: {
-          message: commitMessage(changes), branch: GH_BRANCH, content: b64enc(JSON.stringify(sending, null, 1)), ...(sync.sha ? { sha: sync.sha } : {}) } });
-        sync.sha = r.data.content.sha; sync.etag = null; sync.base = sending; syncCache.write();
-        break;
-      } catch (e) {
-        if (e.status !== 409 && e.status !== 422) throw e;
-        // someone else saved first: take theirs, put our changes on top, try again
-        const remote = await fetchRemote(false);
-        changes = changesBetween(sync.data, sync.base);
-        sync.base = clone(remote.data); sync.sha = remote.sha;
-        sync.data = applyChanges(remote.data, changes);
-        if (attempt === 3) throw e;
-      }
-    }
+    const byFile = {};
+    for (const c of changes) (byFile[fileFor(c.k, c.id)] ||= []).push(c);
+    for (const [path, list] of Object.entries(byFile)) await saveFile(path, list);
+    syncCache.write();
     sync.saving = false;
     if (changesBetween(sync.data, sync.base).length) return saveNow();   // more clicks while saving
     setSync("ok");
   } catch (e) { sync.saving = false; setSync("error", e.message); toast("Not saved to GitHub: " + e.message, true); }
 }
+async function migrateOld() {
+  // one time: the single decisions.json from before is split over the week files
+  if (sync.data.meta && sync.data.meta.migrated) return;
+  let old;
+  try { old = await fetchFile(OLD_FILE, false); } catch { return; }
+  if (!old || !old.sha) return;
+  let n = 0;
+  for (const k of SHARED) for (const [id, v] of Object.entries((old.data && old.data[k]) || {})) {
+    if (sync.data[k][id] === undefined) { sync.data[k][id] = v; n++; }
+  }
+  sync.data.meta.migrated = { from: OLD_FILE, at: new Date().toISOString(), entries: n };
+  scheduleSave();
+}
 async function connectSync() {
   if (!sync.token) { sync.data = null; return setSync("local"); }
   // start from the last known decisions (instant), then check GitHub in the background
   const cached = syncCache.read();
-  if (cached && !sync.data) { sync.data = cached.data; sync.base = clone(cached.data); sync.sha = cached.sha; sync.etag = cached.etag; sync.user = cached.user; }
+  if (cached && !sync.data) { sync.files = cached.files || {}; sync.user = cached.user; rebuild(); }
   setSync(sync.data ? "ok" : "connecting");
   try {
-    const [u, , r] = await Promise.all([gh("user").catch(() => null), ensureBranch(), fetchRemote(!!sync.data)]);
+    await loadBase().catch(() => {});
+    const paths = neededFiles();
+    const [u] = await Promise.all([gh("user").catch(() => null), ensureBranch()]);
     if (u) sync.user = u.data.login;
-    if (r) { sync.data = r.data; sync.base = clone(r.data); sync.sha = r.sha; sync.etag = r.etag; }
+    const results = await Promise.all(paths.map((p) => fetchFile(p, true)));
+    let changed = !sync.data;
+    results.forEach((r, i) => { if (r) { sync.files[paths[i]] = r; changed = true; } });
+    if (changed) rebuild();
+    await migrateOld();
     syncCache.write();
-    if (r && booted && base) { matchSheet(); if (!state.editing) load(); }   // newer than the copy we started from
-    setSync("ok");
+    if (changed && booted && base) { matchSheet(); if (!state.editing) load(); }   // newer than the copy we started from
+    if (sync.state !== "unsaved" && sync.state !== "saving") setSync("ok");
   } catch (e) { sync.data = null; setSync("error", e.status === 401 ? "the key is not valid (expired or revoked?)" : e.status === 403 || e.status === 404 ? "the key has no access to " + GH_REPO + " (Contents: read and write?)" : e.message); }
 }
 // last known decisions in this browser, so the page can filter immediately on the next visit
 const syncCache = {
-  read() { try { const c = JSON.parse(localStorage.getItem("owl.synccache")); return c && c.repo === GH_REPO ? c : null; } catch { return null; } },
-  write() { try { localStorage.setItem("owl.synccache", JSON.stringify({ repo: GH_REPO, data: sync.base, sha: sync.sha, etag: sync.etag, user: sync.user })); } catch {} },
+  read() { try { const c = JSON.parse(localStorage.getItem("owl.synccache")); return c && c.repo === GH_REPO && c.files ? c : null; } catch { return null; } },
+  write() { try { localStorage.setItem("owl.synccache", JSON.stringify({ repo: GH_REPO, files: sync.files, user: sync.user })); } catch {} },
   clear() { try { localStorage.removeItem("owl.synccache"); } catch {} },
 };
 async function pollSync() {
   if (!sync.data || sync.saving || sync.state === "unsaved") return;
   try {
-    const r = await fetchRemote(true);
-    if (!r) return;
-    sync.data = r.data; sync.base = clone(r.data); sync.sha = r.sha; sync.etag = r.etag;
-    syncCache.write();
+    const paths = neededFiles();
+    const results = await Promise.all(paths.map((p) => fetchFile(p, true)));
+    let changed = false;
+    results.forEach((r, i) => { if (r) { sync.files[paths[i]] = r; changed = true; } });
+    if (!changed || sync.state === "unsaved" || sync.saving) return;
+    rebuild(); syncCache.write();
     if (base) { matchSheet(); if (!state.editing) load(); }
     setSync("ok");
   } catch (e) { setSync("error", e.message); }
@@ -175,9 +255,8 @@ function loadBase() {
 }
 async function fetchBase() {
   {
-    const r = await fetch(DATA + "geos.json", { cache: "no-cache" });
-    if (!r.ok) throw new Error(`geos.json: ${r.status} ${r.statusText}`);
-    base = await r.json();
+    base = await fetchFirst([LIVE_DATA && LIVE_DATA + "geos.json", DATA + "geos.json"].filter(Boolean))
+      .catch(() => { throw new Error("geos.json not found"); });
     base.byId = new Map(base.items.map((g) => [g.id, g]));
     const t = new Date(base.generated_at);
     const age = Math.round((Date.now() - t) / 60000);
@@ -808,17 +887,6 @@ $("#confirm").addEventListener("click", async () => {
   } catch (e) { toast("Copy failed: " + e.message, true); }
 });
 
-// Live files from the ProDesk are force-pushed to the repo's "data" branch (one commit, so no history
-// and no Pages rebuild each time) and read from raw.githubusercontent.com (cached up to ~5 min).
-// Until that exists, or when testing locally, the copy in this site's data/ folder is used.
-const LIVE_DATA = location.hostname.endsWith(".github.io")
-  ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/data/` : null;
-async function fetchFirst(urls) {
-  for (const u of urls) {
-    try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
-  }
-  throw new Error("not found");
-}
 // ---- production sheet check -------------------------------------------------------------
 // Reads the production sheet read-only through Google's public "gviz" endpoint (works only when the
 // sheet is shared as "anyone with the link can view"). The link is stored in this browser, not in the
