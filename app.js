@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v32 · 03/12 11:35";
+const VERSION = "v33 · 03/12 11:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -203,7 +203,9 @@ function withLocal(g) {
   o.dismissed = !!store.get("dismissed")[g.id];
   o.children = Object.keys(merged).filter((k) => +merged[k] === g.id).map(Number);
   o.extra = store.get("sources")[g.id] || [];
-  o.links = [g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra];
+  o.url = canonUrl(g.url);
+  if (o.url !== g.url) { const [p, sh] = shortOf(o.url); o.platform = p; o.short = sh; }
+  o.links = [g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra].map(canonUrl);
   o.in_sheet = sheet.match.get(g.id) || null;
   // "done up to here" line (set by hand, shared): posted AND fetched up to it -> handled
   o.posted = g.iso.slice(0, 16).replace("T", " ");
@@ -234,10 +236,12 @@ function listGeos(q) {
 const tsvCell = (v) => { const t = String(v ?? "").replace(/[\t\r\n]+/g, " "); return t.includes('"') ? '"' + t.replace(/"/g, '""') + '"' : t; };
 // several links go into one cell, one per line (a quoted cell keeps its line breaks when pasted)
 const tsvLinks = (l) => l.length > 1 ? '"' + l.join("\n").replace(/"/g, '""') + '"' : tsvCell(l[0]);
+// OwlMapper reads Telegram through the proxy tx.me; for display, previews, the sheet and matching use t.me
+const canonUrl = (u) => String(u || "").replace(/^(https?:\/\/)(?:www\.)?tx\.me\//i, "$1t.me/");
 function shortOf(url) {
   try {
     const u = new URL(url), p = u.pathname.split("/").filter(Boolean);
-    if (/(^|\.)t\.me$/.test(u.hostname)) return ["tg", p.slice(-2).join("/")];
+    if (/(^|\.)tx?\.me$/.test(u.hostname)) return ["tg", p.slice(-2).join("/")];
     if (/(^|\.)(x|twitter)\.com$/.test(u.hostname)) return ["x", "@" + (p[0] || "")];
     return [u.hostname.replace(/^www\./, ""), p.length > 1 ? p[0] + "/" + p[p.length - 1] : p[0] || ""];   // e.g. channel/13625
   } catch { return ["?", url]; }
@@ -429,7 +433,7 @@ $("#mapmode").addEventListener("click", (e) => { const b = e.target.closest("but
 // ---- list -------------------------------------------------------------------------------
 function srcExtra(g) {
   const link = (url, rm) => { const [p, sh] = shortOf(url); return `<span class="xsrc"><a href="${esc(url)}" target="_blank" rel="noopener"><span class="plat">${esc(p)}</span>${esc(sh)}</a>${rm}</span>`; };
-  const kids = g.children.map((c) => { const k = base.byId.get(c); return k ? link(k.url, `<button type="button" class="x" data-unmerge="${c}" title="Unmerge /p/${c}">×</button>`) : ""; }).join("");
+  const kids = g.children.map((c) => { const k = base.byId.get(c); return k ? link(canonUrl(k.url), `<button type="button" class="x" data-unmerge="${c}" title="Unmerge /p/${c}">×</button>`) : ""; }).join("");
   const extra = g.extra.map((u) => link(u, `<button type="button" class="x" data-rmsrc="${esc(u)}" title="Remove this source">×</button>`)).join("");
   const ed = state.editing;
   const add = ed && ed.id === g.id && ed.field === "src"
@@ -618,7 +622,7 @@ let qt; $("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTim
 // Same approach as the UA Control Map viewer: Telegram's official widget; for X the official
 // widget first (often blocked by ad/tracking blockers), else a card built from the FxTwitter API.
 // Post text is only ever inserted with textContent.
-const TG_RE = /^https?:\/\/(?:www\.)?t\.me\/(?:s\/)?([A-Za-z0-9_]{4,64})\/(\d{1,12})(?:[/?#]|$)/i;
+const TG_RE = /^https?:\/\/(?:www\.)?tx?\.me\/(?:s\/)?([A-Za-z0-9_]{4,64})\/(\d{1,12})(?:[/?#]|$)/i;
 const X_RE = /^https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/(?:i\/web|[A-Za-z0-9_]{1,15})\/status\/(\d{1,25})(?:[/?#]|$)/i;
 function postRef(g) {
   let m = TG_RE.exec(g.url || "");
@@ -828,7 +832,7 @@ const sheetId = (link) => (/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(link |
 function linkKey(url) {
   const m = /(?:x|twitter|vxtwitter|fxtwitter|fixupx)\.com\/[^/]+\/status\/(\d+)/i.exec(url) || /\/status\/(\d{10,})/.exec(url);
   if (m) return "x:" + m[1];
-  const t = /t\.me\/(?:s\/)?([A-Za-z0-9_]+)\/(\d+)/i.exec(url);
+  const t = /\btx?\.me\/(?:s\/)?([A-Za-z0-9_]+)\/(\d+)/i.exec(url);
   if (t) return "tg:" + t[1].toLowerCase() + "/" + t[2];
   return url.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/$/, "");
 }
