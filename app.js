@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v48 · 03/12 21:50";
+const VERSION = "v49 · 03/12 21:55";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -30,7 +30,9 @@ const LIVE_DATA = location.hostname.endsWith(".github.io")
   ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/data/` : null;
 async function fetchFirst(urls) {
   for (const u of urls) {
-    try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
+    // raw.githubusercontent.com keeps files 5 min in its cache: a unique ?t= gets the fresh copy right after a push
+    const url = u.startsWith("https://raw.githubusercontent.com/") ? u + "?t=" + Date.now() : u;
+    try { const r = await fetch(url, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
   }
   throw new Error("not found");
 }
@@ -1248,7 +1250,7 @@ async function loadSharedSheet() {
       const r = await gh(`repos/${GH_REPO}/contents/${SHEET_FILE}?ref=${GH_BRANCH}`, { accept: "application/vnd.github.raw+json" });
       c = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
     } else {
-      const r = await fetch(`https://raw.githubusercontent.com/${GH_REPO}/${GH_BRANCH}/${SHEET_FILE}`, { cache: "no-cache" });
+      const r = await fetch(`https://raw.githubusercontent.com/${GH_REPO}/${GH_BRANCH}/${SHEET_FILE}?t=${Date.now()}`, { cache: "no-cache" });
       if (r.ok) c = await r.json();
     }
     if (c && c.at && (!sheet.at || Date.parse(c.at) > sheet.at.getTime())) {

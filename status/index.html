@@ -53,7 +53,7 @@ const LIVE = location.hostname.endsWith(".github.io")
   ? `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/data/status.json` : null;
 async function fetchFirst(urls) {
   for (const u of urls) {
-    try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
+    try { const r = await fetch(u.startsWith("https://raw.githubusercontent.com/") ? u + "?t=" + Date.now() : u, { cache: "no-cache" }); if (r.ok) return await r.json(); } catch {}
   }
   throw new Error("not found");
 }
