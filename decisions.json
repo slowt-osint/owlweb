@@ -32,7 +32,13 @@
    "by": "slowt-osint"
   }
  },
- "dismissed": {},
+ "dismissed": {
+  "2934": {
+   "at": "2026-12-03T08:45:43.405Z",
+   "by": "slowt-osint"
+  }
+ },
  "merged": {},
- "sources": {}
+ "sources": {},
+ "meta": {}
 }
