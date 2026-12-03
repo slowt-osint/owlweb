@@ -6,8 +6,8 @@
 <title>OwlMapper</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <header class="top">
@@ -19,6 +19,7 @@
   <span class="test-badge" id="stamp">loading…</span>
   <span class="spacer"></span>
   <span class="muted mono" id="count">…</span>
+  <button type="button" class="statusbtn" id="syncbtn" title="Shared storage"><span class="sdot"></span><span class="lbl">Local</span></button>
   <button type="button" class="statusbtn" id="sheetbtn" title="Production sheet check"><span class="sdot"></span>Sheet</button>
   <a class="statusbtn" id="statusbtn" href="status/" title="ProDesk status"><span class="sdot"></span>Status</a>
 </header>
@@ -95,9 +96,18 @@
     <div class="actions"><button type="button" id="sheet-cancel">Cancel</button><button type="button" class="primary" id="sheet-save">Save and check</button></div>
   </div>
 </div>
+<div id="syncmodal" class="modal" hidden>
+  <div class="dialog small" role="dialog" aria-modal="true" aria-labelledby="sync-title">
+    <h2 id="sync-title">Shared storage (GitHub)</h2>
+    <p class="muted">Paste your GitHub key (fine-grained token for owlweb, Contents: read and write). Your decisions (positions, edits, units, merges, dismissed, copied) are then saved in the repo and the same on every device and for everyone with a key. The key stays in this browser; don't save it on a shared computer.</p>
+    <label class="field"><span>GitHub key</span><input id="sync-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+    <p class="muted small" id="sync-info"></p>
+    <div class="actions"><button type="button" id="sync-disconnect" hidden>Disconnect</button><span class="spacer"></span><button type="button" id="sync-cancel">Cancel</button><button type="button" class="primary" id="sync-save">Connect</button></div>
+  </div>
+</div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=24"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

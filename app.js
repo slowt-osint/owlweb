@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v24 · 03/12 10:00";
+const VERSION = "v25 · 03/12 10:30";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -23,10 +23,140 @@ const flagHtml = (g) => { const [c, t] = band(g.km); return `<span class="flag">
 // Static version for GitHub Pages: reads data/geos.json (made by export_json.py). Edits, units and "copied" marks are kept in this browser only (localStorage).
 // Nothing is sent anywhere: "copy" puts tab-separated rows on the clipboard to paste into a sheet.
 const DATA = window.OWL_DATA || "data/";
+// ---- shared storage (GitHub) ---------------------------------------------------------------
+// Without a key: decisions are kept in this browser only (localStorage), as before.
+// With a key (fine-grained token, owlweb only, Contents read/write, pasted via the Sync button):
+// decisions live in decisions.json on the branch "work" of the repo, saved through GitHub's API.
+// Each save is a commit. If someone else saved in between, GitHub refuses (sha changed): the page
+// reloads the file, re-applies only the entries it changed, and saves again. Checked every minute.
+const GH_REPO = "slowt-osint/owlweb", GH_BRANCH = "work", GH_FILE = "decisions.json";
+const SHARED = ["edits", "units", "sent", "dismissed", "merged", "sources"];
+const sync = { token: null, user: null, data: null, base: null, sha: null, etag: null, state: "local", error: null, timer: null, saving: false };
+try { sync.token = localStorage.getItem("owl.ghtoken") || null; } catch {}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const emptyShared = () => Object.fromEntries(SHARED.map((k) => [k, {}]));
 const store = {
-  get(k) { try { return JSON.parse(localStorage.getItem("owl." + k)) || {}; } catch { return {}; } },
-  set(k, v) { try { localStorage.setItem("owl." + k, JSON.stringify(v)); } catch {} },
+  get(k) {
+    if (sync.data && SHARED.includes(k)) return sync.data[k] || (sync.data[k] = {});
+    try { return JSON.parse(localStorage.getItem("owl." + k)) || {}; } catch { return {}; }
+  },
+  set(k, v) {
+    if (sync.data && SHARED.includes(k)) { sync.data[k] = v; scheduleSave(); return; }
+    try { localStorage.setItem("owl." + k, JSON.stringify(v)); } catch {}
+  },
 };
+function whoAmI() { return sync.user || (typeof sheet !== "undefined" && sheet.cfg && sheet.cfg.name) || ""; }
+async function gh(path, opt = {}) {
+  const r = await fetch(path.startsWith("http") ? path : `https://api.github.com/${path}`, {
+    method: opt.method || "GET", cache: "no-store",
+    headers: { Authorization: `Bearer ${sync.token}`, Accept: opt.accept || "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28", ...(opt.body ? { "Content-Type": "application/json" } : {}), ...(opt.headers || {}) },
+    body: opt.body ? JSON.stringify(opt.body) : undefined,
+  });
+  if (r.status === 304) return { notModified: true };
+  const text = await r.text();
+  let d = null; try { d = text ? JSON.parse(text) : null; } catch { d = text; }
+  if (!r.ok) { const e = new Error((d && d.message) || `${r.status} ${r.statusText}`); e.status = r.status; throw e; }
+  return { data: d, etag: r.headers.get("ETag") };
+}
+const b64enc = (str) => { const b = new TextEncoder().encode(str); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+async function ensureBranch() {
+  try { await gh(`repos/${GH_REPO}/branches/${GH_BRANCH}`); return; } catch (e) { if (e.status !== 404) throw e; }
+  const main = await gh(`repos/${GH_REPO}/git/ref/heads/main`);
+  await gh(`repos/${GH_REPO}/git/refs`, { method: "POST", body: { ref: `refs/heads/${GH_BRANCH}`, sha: main.data.object.sha } });
+}
+async function fetchRemote(useEtag) {
+  let r;
+  try {
+    r = await gh(`repos/${GH_REPO}/contents/${GH_FILE}?ref=${GH_BRANCH}`, useEtag && sync.etag ? { headers: { "If-None-Match": sync.etag } } : {});
+  } catch (e) { if (e.status === 404) return { data: emptyShared(), sha: null, etag: null }; throw e; }
+  if (r.notModified) return null;
+  let text = r.data.content && r.data.encoding === "base64" ? b64dec(r.data.content) : "";
+  if (!text && r.data.size > 0) text = (await gh(`repos/${GH_REPO}/contents/${GH_FILE}?ref=${GH_BRANCH}`, { accept: "application/vnd.github.raw+json" })).data;
+  const data = { ...emptyShared(), ...(typeof text === "string" ? JSON.parse(text || "{}") : text) };
+  return { data, sha: r.data.sha, etag: r.etag };
+}
+function changesBetween(now, before) {
+  const out = [];
+  for (const k of SHARED) {
+    const a = now[k] || {}, b = before[k] || {};
+    for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (JSON.stringify(a[id]) !== JSON.stringify(b[id])) out.push({ k, id, val: a[id] === undefined ? undefined : clone(a[id]) });
+    }
+  }
+  return out;
+}
+function applyChanges(target, changes) {
+  for (const { k, id, val } of changes) { target[k] = target[k] || {}; if (val === undefined) delete target[k][id]; else target[k][id] = val; }
+  return target;
+}
+function commitMessage(changes) {
+  const names = { edits: "edit", units: "unit", sent: "copied", dismissed: "dismiss", merged: "merge", sources: "source" };
+  const parts = [...new Set(changes.map((c) => `${names[c.k]} ${c.id}`))];
+  return `owlweb: ${parts.slice(0, 6).join(", ")}${parts.length > 6 ? ` +${parts.length - 6} more` : ""}${whoAmI() ? ` (${whoAmI()})` : ""}`;
+}
+function setSync(st, err) { sync.state = st; sync.error = err || null; syncBtn(); }
+function scheduleSave() { setSync("unsaved"); clearTimeout(sync.timer); sync.timer = setTimeout(saveNow, 800); }
+async function saveNow() {
+  if (!sync.data || sync.saving) return;
+  let changes = changesBetween(sync.data, sync.base);
+  if (!changes.length) return setSync("ok");
+  sync.saving = true; setSync("saving");
+  try {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const sending = clone(sync.data);
+      try {
+        const r = await gh(`repos/${GH_REPO}/contents/${GH_FILE}`, { method: "PUT", body: {
+          message: commitMessage(changes), branch: GH_BRANCH, content: b64enc(JSON.stringify(sending, null, 1)), ...(sync.sha ? { sha: sync.sha } : {}) } });
+        sync.sha = r.data.content.sha; sync.etag = null; sync.base = sending;
+        break;
+      } catch (e) {
+        if (e.status !== 409 && e.status !== 422) throw e;
+        // someone else saved first: take theirs, put our changes on top, try again
+        const remote = await fetchRemote(false);
+        changes = changesBetween(sync.data, sync.base);
+        sync.base = clone(remote.data); sync.sha = remote.sha;
+        sync.data = applyChanges(remote.data, changes);
+        if (attempt === 3) throw e;
+      }
+    }
+    sync.saving = false;
+    if (changesBetween(sync.data, sync.base).length) return saveNow();   // more clicks while saving
+    setSync("ok");
+  } catch (e) { sync.saving = false; setSync("error", e.message); toast("Not saved to GitHub: " + e.message, true); }
+}
+async function connectSync() {
+  if (!sync.token) { sync.data = null; return setSync("local"); }
+  setSync("connecting");
+  try {
+    try { sync.user = (await gh("user")).data.login; } catch { sync.user = null; }
+    await ensureBranch();
+    const r = await fetchRemote(false);
+    sync.data = r.data; sync.base = clone(r.data); sync.sha = r.sha; sync.etag = r.etag;
+    setSync("ok");
+  } catch (e) { sync.data = null; setSync("error", e.status === 401 ? "the key is not valid (expired or revoked?)" : e.status === 403 || e.status === 404 ? "the key has no access to " + GH_REPO + " (Contents: read and write?)" : e.message); }
+}
+async function pollSync() {
+  if (!sync.data || sync.saving || sync.state === "unsaved") return;
+  try {
+    const r = await fetchRemote(true);
+    if (!r) return;
+    sync.data = r.data; sync.base = clone(r.data); sync.sha = r.sha; sync.etag = r.etag;
+    if (base) { matchSheet(); if (!state.editing) load(); }
+    setSync("ok");
+  } catch (e) { setSync("error", e.message); }
+}
+function syncBtn() {
+  const b = document.getElementById("syncbtn"); if (!b) return;
+  const cls = { local: "", connecting: "busy", ok: "ok", unsaved: "busy", saving: "busy", error: "bad" }[sync.state];
+  b.className = "statusbtn " + cls;
+  b.title = { local: "Decisions are saved in this browser only. Click to connect GitHub storage.",
+              connecting: "Connecting to GitHub…", ok: `Shared via GitHub${sync.user ? " as " + sync.user : ""}: saved`,
+              unsaved: "Unsaved changes…", saving: "Saving to GitHub…", error: "GitHub storage: " + sync.error }[sync.state];
+  b.querySelector(".lbl").textContent = sync.state === "local" ? "Local" : "Sync";
+}
+window.addEventListener("beforeunload", (e) => { if (sync.state === "unsaved" || sync.state === "saving") { e.preventDefault(); e.returnValue = ""; } });
 let base = null, baseP = null;
 function loadBase() {
   if (!baseP) baseP = fetchBase().catch((e) => { baseP = null; throw e; });
@@ -147,7 +277,7 @@ async function api(path, body) {
   }
   if (u.pathname === "/api/dismiss") {
     const d = store.get("dismissed"), at = new Date().toISOString();
-    body.ids.forEach((id) => (body.undo ? delete d[id] : (d[id] = at)));
+    body.ids.forEach((id) => (body.undo ? delete d[id] : (d[id] = { at, by: whoAmI() })));
     store.set("dismissed", d);
     return { ok: true, n: body.ids.length };
   }
@@ -172,7 +302,7 @@ async function api(path, body) {
       "", "C", tsvCell(who), "", tsvCell(g.unit)].join("\t")).join("\n");
     await navigator.clipboard.writeText(tsv);
     const s = store.get("sent"), at = new Date().toISOString();
-    geos.forEach((g) => (s[g.id] = at));
+    geos.forEach((g) => (s[g.id] = { at, by: whoAmI() }));
     store.set("sent", s);
     return { ok: true, sent: geos.length };
   }
@@ -812,10 +942,41 @@ async function loadStatus() {
 }
 loadStatus(); setInterval(loadStatus, 120000);
 
+// ---- Sync button / modal ---------------------------------------------------------------
+function openSyncSettings() {
+  $("#sync-token").value = "";
+  $("#sync-info").textContent = sync.token ? (sync.state === "error" ? "Problem: " + sync.error : `Connected${sync.user ? " as " + sync.user : ""}. Decisions are shared through ${GH_REPO} (branch ${GH_BRANCH}).`) : "Not connected: decisions are saved in this browser only.";
+  $("#sync-disconnect").hidden = !sync.token;
+  $("#syncmodal").hidden = false; $("#sync-token").focus();
+}
+$("#syncbtn").addEventListener("click", openSyncSettings);
+$("#sync-cancel").addEventListener("click", () => ($("#syncmodal").hidden = true));
+$("#syncmodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#syncmodal").hidden = true; });
+$("#sync-save").addEventListener("click", async () => {
+  const t = $("#sync-token").value.trim();
+  if (!t) { $("#syncmodal").hidden = true; return; }
+  if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) return toast("That doesn't look like a GitHub key (github_pat_…)", true);
+  sync.token = t;
+  await connectSync();
+  if (sync.state !== "ok") { $("#sync-info").textContent = "Problem: " + sync.error; return; }
+  try { localStorage.setItem("owl.ghtoken", t); } catch {}
+  $("#syncmodal").hidden = true;
+  toast(`Connected${sync.user ? " as " + sync.user : ""}: decisions are now shared`);
+  if (base) { matchSheet(); load(); }
+});
+$("#sync-disconnect").addEventListener("click", () => {
+  try { localStorage.removeItem("owl.ghtoken"); } catch {}
+  sync.token = null; sync.user = null; sync.data = null; setSync("local");
+  $("#syncmodal").hidden = true; toast("Disconnected: back to this browser only"); load();
+});
+setInterval(pollSync, 60000);
+
 // ---- start -------------------------------------------------------------------------------
 (async () => {
   $("#version").textContent = VERSION;
   setMapMode(mapMode);
+  syncBtn();
+  await connectSync();
   try { state.units = (await api("/api/units")).units; } catch (e) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + e.message, true); }
   await load();
   const m = location.hash.match(/^#\/p\/(\d+)$/);

@@ -185,3 +185,5 @@ button.statusbtn{cursor:pointer;font-family:inherit}
   .mapwrap{min-height:0;min-width:320px}
   .mapbody{min-height:0}
 }
+.statusbtn.busy .sdot{background:#d29922}
+.actions .spacer{flex:1}
