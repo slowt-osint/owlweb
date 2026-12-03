@@ -176,3 +176,5 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .chip.spotsheet{background:#3a2d12;color:#ffd38a;border-color:#5c4518}
 .row.sheetrow .txt{cursor:default}
 #doubles:disabled{opacity:.4;cursor:default}
+.chip[data-sheetrow]{cursor:pointer}
+.chip[data-sheetrow]:hover{filter:brightness(1.25)}

@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v20 · 03/12 09:20";
+const VERSION = "v21 · 03/12 09:30";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -297,7 +297,7 @@ function rowHtml(g) {
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · <a href="#/p/${g.double_with.id}" data-open="${g.double_with.id}">${esc(g.double_with.time)}</a></span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" title="Production sheet, current layer row ${g.in_sheet.row}: ${esc(g.in_sheet.how)}">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · click to show the sheet row">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
@@ -373,6 +373,8 @@ rows.addEventListener("click", (e) => {
   if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
   const post = e.target.closest("a.post");
   if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  const sr = e.target.closest("[data-sheetrow]");
+  if (sr) return showSheetRow(+sr.dataset.sheetrow);
   const cp = e.target.closest("[data-copy]");
   if (cp) { navigator.clipboard.writeText(cp.dataset.copy).then(() => toast("Copied " + cp.dataset.copy), () => toast("Copy failed", true)); return; }
   const act = (path, body, msg) => api(path, body).then((r) => { if (msg) toast(msg(r)); return load(); }).catch((err) => toast(err.message, true));
@@ -720,6 +722,12 @@ function sheetRowHtml(g) {
     <div>${g.unit ? `<span class="chip unit">${esc(g.unit)}</span>` : '<span class="muted">—</span>'}</div>
     <div class="src">${links || '<span class="muted">—</span>'}</div>
   </div>`;
+}
+async function showSheetRow(row) {
+  $("#view").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === "sheet"));
+  state.view = "sheet"; state.checked.clear(); state.q = ""; $("#q").value = ""; $("#doubles").disabled = true;
+  await load();
+  select(-row, true);
 }
 function sheetBtn() {
   const b = $("#sheetbtn");
