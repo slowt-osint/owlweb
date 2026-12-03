@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v41 · 03/12 11:55";
+const VERSION = "v42 · 03/12 12:05";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -835,6 +835,26 @@ async function loadXOfficial(ref, el) {
   if (!w) return false;
   return !!(await w.createTweet(ref.id, el, { theme: "dark", dnt: true, conversation: "none" }));
 }
+// media of a post from FxTwitter: photos (click = full size) and playable videos; only twimg.com addresses
+function xMedia(t) {
+  const photos = ((t.media && t.media.photos) || []).map((p) => p.url).filter((u) => /^https:\/\/pbs\.twimg\.com\//.test(u || ""));
+  const videos = ((t.media && t.media.videos) || []).filter((v) => /^https:\/\/video\.twimg\.com\//.test(v.url || ""));
+  if (!photos.length && !videos.length) return null;
+  const box = node("div", "xc-media" + (photos.length + videos.length === 1 ? " one" : ""));
+  for (const v of videos.slice(0, 4)) {
+    const vid = node("video"); vid.controls = true; vid.preload = "metadata"; vid.playsInline = true;
+    vid.setAttribute("referrerpolicy", "no-referrer"); vid.src = v.url;
+    if (/^https:\/\/pbs\.twimg\.com\//.test(v.thumbnail_url || "")) vid.poster = v.thumbnail_url;
+    box.append(vid);
+  }
+  for (const u of photos.slice(0, 4)) {
+    const a = node("a"); a.href = u.replace(/(\?.*)?$/, "?name=orig"); a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = "Open the full-size image";
+    const im = node("img"); im.src = u; im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer";
+    im.onerror = () => a.remove();
+    a.append(im); box.append(a);
+  }
+  return box;
+}
 async function loadXCard(ref, el, url) {
   const r = await fetch(`https://api.fxtwitter.com/status/${ref.id}`, { referrerPolicy: "no-referrer" });
   if (!r.ok) return false;
@@ -845,20 +865,16 @@ async function loadXCard(ref, el, url) {
   head.append(node("b", null, (t.author && t.author.name) || ""), node("span", "muted", t.author && t.author.screen_name ? " @" + t.author.screen_name : ""));
   if (t.created_timestamp) head.append(node("span", "muted mono xc-date", new Date(t.created_timestamp * 1000).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })));
   card.append(head, node("div", "xc-text", t.text));
-  const imgs = [...((t.media && t.media.photos) || []).map((p) => p.url), ...((t.media && t.media.videos) || []).map((v) => v.thumbnail_url)]
-    .filter((u) => u && /^https:\/\/(pbs|video)\.twimg\.com\//.test(u)).slice(0, 4);
-  if (imgs.length) {
-    const g = node("div", "xc-media");
-    for (const u of imgs) {
-      const a = node("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
-      const im = node("img"); im.src = u; im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer";
-      im.onerror = () => a.remove();
-      a.append(im); g.append(a);
-    }
-    card.append(g);
-    if (t.media.videos && t.media.videos.length) card.append(node("div", "hint", "Contains video: open on X to play"));
+  const m = xMedia(t); if (m) card.append(m);
+  if (t.quote && typeof t.quote.text === "string") {      // quoted post, with its media
+    const q = node("div", "xc-quote");
+    q.append(node("div", "xc-head", ""));
+    q.firstChild.append(node("b", null, (t.quote.author && t.quote.author.name) || ""), node("span", "muted", t.quote.author && t.quote.author.screen_name ? " @" + t.quote.author.screen_name : ""));
+    q.append(node("div", "xc-text", t.quote.text));
+    const qm = xMedia(t.quote); if (qm) q.append(qm);
+    card.append(q);
   }
-  card.append(node("div", "hint", "via FxTwitter"));
+  card.append(node("div", "hint", "via FxTwitter (X's own preview was blocked by the browser)"));
   el.replaceChildren(card);
   return true;
 }
