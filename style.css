@@ -187,3 +187,7 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 }
 .statusbtn.busy .sdot{background:#d29922}
 .actions .spacer{flex:1}
+.donechip{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.donechip[hidden]{display:none}
+.donechip .x{border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+.donechip .x:hover{color:#ffb7ae}

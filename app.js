@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v27 · 03/12 11:00";
+const VERSION = "v28 · 03/12 11:15";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -30,7 +30,7 @@ const DATA = window.OWL_DATA || "data/";
 // Each save is a commit. If someone else saved in between, GitHub refuses (sha changed): the page
 // reloads the file, re-applies only the entries it changed, and saves again. Checked every minute.
 const GH_REPO = "slowt-osint/owlweb", GH_BRANCH = "work", GH_FILE = "decisions.json";
-const SHARED = ["edits", "units", "sent", "dismissed", "merged", "sources"];
+const SHARED = ["edits", "units", "sent", "dismissed", "merged", "sources", "meta"];   // meta.done = "done up to here" line
 const sync = { token: null, user: null, data: null, base: null, sha: null, etag: null, state: "local", error: null, timer: null, saving: false };
 try { sync.token = localStorage.getItem("owl.ghtoken") || null; } catch {}
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -92,7 +92,7 @@ function applyChanges(target, changes) {
   return target;
 }
 function commitMessage(changes) {
-  const names = { edits: "edit", units: "unit", sent: "copied", dismissed: "dismiss", merged: "merge", sources: "source" };
+  const names = { edits: "edit", units: "unit", sent: "copied", dismissed: "dismiss", merged: "merge", sources: "source", meta: "set" };
   const parts = [...new Set(changes.map((c) => `${names[c.k]} ${c.id}`))];
   return `owlweb: ${parts.slice(0, 6).join(", ")}${parts.length > 6 ? ` +${parts.length - 6} more` : ""}${whoAmI() ? ` (${whoAmI()})` : ""}`;
 }
@@ -205,13 +205,16 @@ function withLocal(g) {
   o.extra = store.get("sources")[g.id] || [];
   o.links = [g.url, ...o.children.map((c) => base.byId.get(c)?.url).filter(Boolean), ...o.extra];
   o.in_sheet = sheet.match.get(g.id) || null;
-  // "sheet line" = newest row in the sheet: posted AND fetched before it -> you've gone past it (skipped)
-  const posted = g.iso.slice(0, 16).replace("T", " ");
-  o.before_line = !!sheet.lastKey && posted <= sheet.lastKey && (!g.fetched || g.fetched <= sheet.lastKey);
+  // "done up to here" line (set by hand, shared): posted AND fetched up to it -> handled
+  o.posted = g.iso.slice(0, 16).replace("T", " ");
+  const done = doneLine();
+  o.before_line = !!done && o.posted <= done.key && (!g.fetched || g.fetched <= done.key);
   o.town_edited = o.town !== o.town_orig;
   o.text_edited = o.text !== o.text_orig;
   return o;
 }
+function doneLine() { const d = store.get("meta").done; return d && d.key ? d : null; }
+const keyLabel = (k) => `${k.slice(8, 10)}/${k.slice(5, 7)} ${k.slice(11)}`;
 function listGeos(q) {
   let items = base.items.map(withLocal);
   if (q.doubles === "1") items = items.filter((g) => g.double);
@@ -220,6 +223,7 @@ function listGeos(q) {
     base.hidden = { sheet: items.filter((g) => g.in_sheet).length, line: items.filter((g) => !g.in_sheet && g.before_line).length };
     items = items.filter((g) => !g.sent && !g.dismissed && !g.merged_into && !g.in_sheet && !g.before_line);
     base.hidden.total = n0 - items.length;
+    items.sort((a, b) => (a.posted < b.posted ? -1 : a.posted > b.posted ? 1 : 0));   // oldest first: work in order
   }
   const n = (q.q || "").trim().toLowerCase();
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
@@ -448,7 +452,7 @@ function rowHtml(g) {
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
   const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · click to show the sheet row">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
-    ? `<span class="chip sent" title="Posted and fetched before the newest sheet row: counts as skipped">before sheet line</span>` : "";
+    ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line">done (line)</span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into <a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a> · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
     : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
@@ -458,7 +462,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${inSheet}${line}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -480,6 +484,16 @@ function render() {
   if (el) { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
 }
 
+function doneChip() {
+  const el = $("#donechip"), d = doneLine();
+  el.hidden = !d || state.view === "sheet";
+  if (d) { el.querySelector(".t").textContent = `Done up to ${keyLabel(d.key)}`; el.title = `Set${d.by ? " by " + d.by : ""}${d.at ? " on " + new Date(d.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}. Rows posted (and fetched) up to then are out of To do.`; }
+}
+$("#donechip").addEventListener("click", (e) => {
+  if (!e.target.closest(".x")) return;
+  const meta = store.get("meta"); delete meta.done; store.set("meta", meta);
+  toast("Done line removed"); load();
+});
 let booted = false;   // the list is drawn only once sheet + shared decisions are in (no unfiltered flash)
 async function load() {
   if (!booted) return;
@@ -498,8 +512,9 @@ async function load() {
     state.items = d.items;
     $("#count").textContent = state.view === "archive" ? `${d.total} geolocations` : `${d.total} to process`;
     const h = base.hidden || {};
-    $("#count").title = state.view === "todo" ? (sheet.lastKey ? `Sheet line: ${sheet.lastKey.slice(8, 10)}/${sheet.lastKey.slice(5, 7)} ${sheet.lastKey.slice(11)} (newest sheet row). ` : "No sheet set: only copied/dismissed/merged rows are hidden. ")
-      + `Hidden: ${h.sheet || 0} already in the sheet, ${h.line || 0} before the sheet line, the rest copied/dismissed/merged. Archive shows them all.` : "";
+    $("#count").title = state.view === "todo"
+      ? `Oldest first. Hidden: ${h.sheet || 0} already in the sheet, ${h.line || 0} up to the "done" line, the rest copied/dismissed/merged. Archive shows them all.` : "";
+    doneChip();
     render();
   } catch (e) { toast("Could not load: " + e.message, true); }
 }
@@ -529,6 +544,14 @@ rows.addEventListener("click", (e) => {
   if (open) { e.preventDefault(); return openDetail(+open.dataset.open, true); }
   const post = e.target.closest("a.post");
   if (post && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); return openDetail(id, true, true); }
+  const dl = e.target.closest("[data-doneline]");
+  if (dl) {
+    const g = state.items.find((x) => x.id === id);
+    const n = state.items.filter((x) => x.posted <= g.posted).length;
+    const meta = store.get("meta"); meta.done = { key: g.posted, by: whoAmI(), at: new Date().toISOString() }; store.set("meta", meta);
+    toast(`Done up to ${keyLabel(g.posted)}: ${n} row${n === 1 ? "" : "s"} out of To do`);
+    state.selected = null; return load();
+  }
   const sr = e.target.closest("[data-sheetrow]");
   if (sr) return showSheetRow(+sr.dataset.sheetrow);
   const cp = e.target.closest("[data-copy]");
