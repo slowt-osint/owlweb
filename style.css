@@ -194,3 +194,6 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 /* the detail panel covers the map: hide the map's own buttons (zoom, layers) while it's open */
 .mapwrap.detail-open .leaflet-control-container{display:none}
 .detail{z-index:1001}
+/* long links in post text no longer push the detail panel sideways */
+.detail p,.detail .xcard,.detail .xc-text,.textcell .txt{overflow-wrap:anywhere}
+.detail{overflow-x:hidden}
