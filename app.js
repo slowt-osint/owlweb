@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v53 · 04/12 09:45";
+const VERSION = "v54 · 04/12 10:00";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -655,7 +655,7 @@ function rowHtml(g) {
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · ${rowRef(g.double_with)}</span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · click to show the sheet row">${g.in_sheet.kind === "post" ? "in sheet" : "spot in sheet"} · ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · sheet row ${g.in_sheet.row}: ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"} row ${g.in_sheet.row}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
     ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line">done (line)</span>` : "";
   const manualChip = g.manual ? `<span class="chip lang" title="Added by hand${g.by ? " by " + esc(g.by) : ""}">added by hand · <button type="button" class="chipbtn" data-rmmanual title="Remove this row">remove</button></span>` : "";
@@ -693,7 +693,7 @@ function rowWhere(id) {
   const b = base && base.byId && base.byId.get(id); if (!b) return "";
   const o = withLocal(b);
   if (o.merged_into) return numOf(o.merged_into) ? "merged into #" + numOf(o.merged_into) : "merged";
-  if (o.in_sheet) return { text: (o.in_sheet.kind === "post" ? "in sheet" : "spot in sheet") + (o.in_sheet.row ? " r" + o.in_sheet.row : ""), row: o.in_sheet.row };
+  if (o.in_sheet) return { text: (o.in_sheet.kind === "post" ? "sheet" : "spot in sheet") + (o.in_sheet.row ? " row " + o.in_sheet.row : ""), row: o.in_sheet.row };
   if (o.sent) return "copied";
   if (o.dismissed) return "dismissed";
   if (o.before_line) return "done (line)";
