@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v62 · 04/12 11:05";
+const VERSION = "v63 · 04/12 11:10";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -219,6 +219,16 @@ async function migrateOld() {
   sync.data.meta.migrated = { from: OLD_FILE, at: new Date().toISOString(), entries: n };
   scheduleSave();
 }
+// dismisses/copies saved under the GitHub login get the name from Sheet settings (once it's set), shared
+function renameMine() {
+  const name = sheet.cfg && sheet.cfg.name;
+  if (!sync.data || sync.readonly || !sync.user || !name || name === sync.user) return;
+  for (const k of ["dismissed", "sent"]) {
+    const d = store.get(k); let n = 0;
+    for (const v of Object.values(d)) if (v && v.by === sync.user) { v.by = name; n++; }
+    if (n) store.set(k, d);
+  }
+}
 async function connectSync() {
   sync.readonly = !sync.token;
   const okState = () => (sync.readonly ? "readonly" : "ok");
@@ -237,7 +247,7 @@ async function connectSync() {
     let changed = !sync.data;
     results.forEach((r, i) => { if (r) { sync.files[paths[i]] = r; changed = true; } });
     if (changed) rebuild();
-    if (!sync.readonly) await migrateOld();
+    if (!sync.readonly) { await migrateOld(); renameMine(); }
     syncCache.write();
     if (changed && booted && base) { matchSheet(); if (!state.editing) load(); }   // newer than the copy we started from
     if (sync.state !== "unsaved" && sync.state !== "saving") setSync(okState());
@@ -1399,6 +1409,7 @@ $("#sheet-save").addEventListener("click", () => {
   if (link && !sheetId(link)) return toast("That is not a Google Sheets link", true);
   sheet.cfg = link || name ? { link, tab, name } : null;
   try { sheet.cfg ? localStorage.setItem("owl.sheet", JSON.stringify(sheet.cfg)) : localStorage.removeItem("owl.sheet"); } catch {}
+  renameMine(); if (base) load();
   $("#sheetmodal").hidden = true;
   if ($("#sheet-save").dataset.refresh === "1" && link) { toast("Reading the sheet from Google…"); loadSheet(); }
   else toast("Saved");
