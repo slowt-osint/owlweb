@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v59 · 04/12 10:45";
+const VERSION = "v60 · 04/12 10:55";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -70,7 +70,7 @@ const store = {
     sync.data[k] = v; scheduleSave();
   },
 };
-function whoAmI() { return sync.user || (typeof sheet !== "undefined" && sheet.cfg && sheet.cfg.name) || ""; }
+function whoAmI() { return (typeof sheet !== "undefined" && sheet.cfg && sheet.cfg.name) || sync.user || ""; }   // the name from Sheet settings (column J), else the GitHub login
 async function gh(path, opt = {}) {
   const r = await fetch(path.startsWith("http") ? path : `https://api.github.com/${path}`, {
     method: opt.method || "GET", cache: "no-store",
@@ -373,6 +373,9 @@ function withLocal(g) {
   const merged = store.get("merged");
   o.merged_into = merged[g.id] ? +merged[g.id] : null;
   o.dismissed = !!store.get("dismissed")[g.id];
+  // who did it (stored with each dismiss/copy); rows hidden by the page itself (sheet match, done line) are "auto"
+  o.dismissed_by = (store.get("dismissed")[g.id] || {}).by || "";
+  o.sent_by = (store.get("sent")[g.id] || {}).by || "";
   o.children = Object.keys(merged).filter((k) => +merged[k] === g.id).map(Number);
   o.extra = store.get("sources")[g.id] || [];
   o.url = canonUrl(g.url);
@@ -682,14 +685,14 @@ function rowHtml(g) {
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · ${rowRef(g.double_with)}</span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · ${g.in_sheet.srow ? "sheet row " + g.in_sheet.srow + ": " : ""}${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"}${g.in_sheet.srow ? " row " + g.in_sheet.srow : " · " + esc(g.in_sheet.date) + " " + esc(g.in_sheet.time)}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · ${g.in_sheet.srow ? "sheet row " + g.in_sheet.srow + ": " : ""}${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.sent ? "" : '<span class="auto" title="Found automatically: nobody marked this row">auto</span> '}${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"}${g.in_sheet.srow ? " row " + g.in_sheet.srow : " · " + esc(g.in_sheet.date) + " " + esc(g.in_sheet.time)}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
-    ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line">done (line)</span>` : "";
+    ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line${doneLine() && doneLine().by ? ", set by " + esc(doneLine().by) : ""}"><span class="auto">auto</span> done line</span>` : "";
   const manualChip = g.manual ? `<span class="chip lang" title="Added by hand${g.by ? " by " + esc(g.by) : ""}">added by hand · <button type="button" class="chipbtn" data-rmmanual title="Remove this row">remove</button></span>` : "";
   const mergedChip = g.children.length && !g.merged_into
     ? `<span class="chip sent">merged ${g.children.length + 1} · <button type="button" class="chipbtn" data-unmergeall title="Split the merged rows again">undo</button></span>` : "";
   const status = g.merged_into ? `<span class="chip sent">merged into ${numOf(g.merged_into) ? rowRef({ id: g.merged_into }) : `<a href="#/p/${g.merged_into}" data-open="${g.merged_into}">/p/${g.merged_into}</a>`} · <button type="button" class="chipbtn" data-unmerge="${g.id}">undo</button></span>`
-    : g.dismissed ? `<span class="chip sent">dismissed · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
+    : g.dismissed ? `<span class="chip sent">dismissed${g.dismissed_by ? " by " + esc(g.dismissed_by) : ""} · <button type="button" class="chipbtn" data-restore="${g.id}">restore</button></span>` : "";
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
   const opts = ['<option value="">—</option>'].concat(state.units.map((u) => `<option${u === g.unit ? " selected" : ""}>${esc(u)}</option>`)).join("");
   return `<div class="${cls}" data-id="${g.id}">
@@ -697,7 +700,7 @@ function rowHtml(g) {
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
-    <div class="textcell">${text}<div class="chips">${manualChip}${inSheet}${line}${mergedChip}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text, g) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? '<span class="chip sent">copied</span>' : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
+    <div class="textcell">${text}<div class="chips">${manualChip}${inSheet}${line}${mergedChip}${status}${dbl2}${units}<span class="chip lang">${esc(g.lang || "?")}${g.lang && g.lang !== "en" ? " → en" : ""}</span>${(g.map_refs || []).map((u) => `<a class="chip lang mapref" href="${esc(u)}" target="_blank" rel="noopener" title="How the spot was found (not copied to the sheet): ${esc(u)}">map ref ↗</a>`).join("")}${cleanText(g.text, g) !== g.text ? `<button type="button" class="chipbtn dismiss" data-cleantext title="Take dates and coordinates out of the text">clean text</button>` : ""}${g.text_edited ? `<button type="button" class="chipbtn dismiss" data-resettext title="Back to the original text">reset text</button>` : ""}${bareLinks(g.text).length ? `<button type="button" class="chipbtn dismiss" data-movelinks title="Move ${esc(bareLinks(g.text).join(" "))} from the text to the sources">link → source</button>` : ""}${g.auto_src && g.auto_src.length ? `<span class="chip lang" title="Moved from the text to the sources automatically: ${esc(g.auto_src.join(" "))}">link moved</span>` : ""}${g.text_edited ? '<span class="chip edited">edited</span>' : ""}${g.sent ? `<span class="chip sent">copied${g.sent_by ? " by " + esc(g.sent_by) : ""}</span>` : ""}<button type="button" class="pencil" data-pencil aria-label="Edit text" title="Edit text"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></button>${state.view === "todo" && g.id === state.selected ? `<button type="button" class="chipbtn dismiss" data-doneline="${g.id}" title="Everything up to and including this row counts as done">done up to here</button>` : ""}${g.dismissed || g.merged_into ? "" : `<button type="button" class="chipbtn dismiss" data-dismiss="${g.id}" title="Dismiss: leave this row out">dismiss</button>`}</div></div>
     <label><span class="sr">Unit</span><select class="unitsel${g.unit ? " set" : ""}" data-unit>${opts}</select></label>
     <div class="src"><a class="post" href="${esc(g.url)}" target="_blank" rel="noopener" title="Click: show here · Cmd+click: new tab"><span class="plat">${esc(g.platform)}</span><span class="short">${esc(g.short)}</span></a><a class="plink" href="#/p/${g.id}" data-open="${g.id}">/p/${g.id}</a>${srcExtra(g)}</div>
   </div>`;
@@ -721,9 +724,9 @@ function rowWhere(id) {
   const o = withLocal(b);
   if (o.merged_into) return numOf(o.merged_into) ? "merged into #" + numOf(o.merged_into) : "merged";
   if (o.in_sheet) return { text: (o.in_sheet.kind === "post" ? "sheet" : "spot in sheet") + (o.in_sheet.srow ? " row " + o.in_sheet.srow : ""), row: o.in_sheet.row };
-  if (o.sent) return "copied";
-  if (o.dismissed) return "dismissed";
-  if (o.before_line) return "done (line)";
+  if (o.sent) return "copied" + (o.sent_by ? " by " + o.sent_by : "");
+  if (o.dismissed) return "dismissed" + (o.dismissed_by ? " by " + o.dismissed_by : "");
+  if (o.before_line) return "auto done line";
   return state.view === "todo" ? "further down" : "";
 }
 function rowRef(w) {
