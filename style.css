@@ -22,7 +22,7 @@ button{font:inherit}
 .seg button.on{background:#2a3a4d;color:var(--text)}
 .toggle{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--text);cursor:pointer;font-size:13px;font-weight:500}
 .toggle[aria-pressed=true]{border-color:var(--accent);background:#1b2a3c}
-.dot{display:inline-block;width:10px;height:10px;border-radius:3px}.dot.red{background:#c2453d}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px}.dot.red{background:#c2453d}.dot.green{background:#3f8f5f}
 
 .main{display:flex;flex-wrap:wrap;flex:1 1 auto;min-height:0}
 .list{flex:999 1 760px;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;max-height:calc(100vh - 58px)}

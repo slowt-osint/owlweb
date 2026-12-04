@@ -2,10 +2,11 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v63 · 04/12 11:10";
+const VERSION = "v64 · 04/12 11:15";
 
 const state = { doubles: false, view: "todo", q: "",
-                items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
+                items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set(), hideDone: false };
+try { state.hideDone = localStorage.getItem("owl.hidedone") === "1"; } catch {}
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -428,6 +429,7 @@ function listGeos(q) {
     base.todo = items.filter((g) => !g.status).length;
     items.sort((a, b) => (a.posted > b.posted ? -1 : a.posted < b.posted ? 1 : b.id - a.id));   // newest on top
   }
+  if (q.hide_done === "1") items = items.filter((g) => !g.status);   // "Hide done": in sheet, copied, dismissed, merged, done line
   const n = searchKey(q.q);
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit, g.geo,
     `/p/${g.id}`, ...g.links.map(linkSearch)].join(" ").toLowerCase().includes(n));
@@ -761,7 +763,7 @@ function rerenderRow(id) {
 function render() {
   const empty = state.view === "sheet"
     ? (sheet.error ? "Could not read the sheet: " + esc(sheet.error) : state.q ? "No sheet rows match." : sheet.loading ? "Reading the sheet…" : "No copy of the sheet yet: Sheet button (top right) → Refresh from Google.")
-    : state.view === "archive" || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Archive shows everything, also what's already in the sheet.";
+    : state.hideDone && !state.q ? "Nothing open. Everything here is done; switch off \u201cHide done\u201d to see it." : state.view === "archive" || state.doubles || state.q ? "No geolocations for these filters." : "Nothing left to process. Archive shows everything, also what's already in the sheet.";
   const shown = state.view === "sheet" ? state.items.slice(0, state.limit) : shownItems();
   const more = state.items.length - shown.length;
   $("#rows").innerHTML = state.items.length ? shown.map(rowFor).join("") +
@@ -782,9 +784,9 @@ function render() {
 
 function doneChip() {
   const el = $("#donechip"), d = doneLine();
-  el.hidden = !d || state.view === "sheet";
+  el.hidden = true;   // replaced by the "Hide done" filter; the line itself still counts (shown as "auto done line")
   const st = $("#startbtn");
-  st.hidden = !!d || state.view === "sheet" || !sheet.lastKey;
+  st.hidden = true;
   if (!st.hidden) { st.textContent = `Start from newest sheet row (${keyLabel(sheet.lastKey)})`; st.title = "Set the 'done up to here' line to the newest row in the sheet: older rows count as handled (skipped or in the sheet); posts fetched after it still show."; }
   if (d) { el.querySelector(".t").textContent = `Done up to ${keyLabel(d.key)}`; el.title = `Set${d.by ? " by " + d.by : ""}${d.at ? " on " + new Date(d.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}. Rows posted (and fetched) up to then are out of To do.`; }
 }
@@ -810,7 +812,7 @@ async function load() {
     $("#count").textContent = `${state.items.length} in sheet (C)`;
     return render();
   }
-  const p = new URLSearchParams({ doubles: state.doubles ? 1 : 0, hide_sent: state.view === "todo" ? 1 : 0, q: state.q });
+  const p = new URLSearchParams({ doubles: state.doubles ? 1 : 0, hide_sent: state.view === "todo" ? 1 : 0, hide_done: state.hideDone ? 1 : 0, q: state.q });
   try {
     const d = await api("/api/geos?" + p);
     state.items = d.items;
@@ -943,12 +945,19 @@ rows.addEventListener("focusout", (e) => {
 
 // filters
 $("#rows").addEventListener("click", (e) => { if (e.target.closest("#morebtn")) { state.limit += PAGE; render(); } });
+$("#hidedone").setAttribute("aria-pressed", state.hideDone);
+$("#hidedone").addEventListener("click", () => {
+  state.limit = PAGE; state.hideDone = !state.hideDone; $("#hidedone").setAttribute("aria-pressed", state.hideDone);
+  try { localStorage.setItem("owl.hidedone", state.hideDone ? "1" : "0"); } catch {}
+  load();
+});
 $("#doubles").addEventListener("click", () => { state.limit = PAGE; state.doubles = !state.doubles; $("#doubles").setAttribute("aria-pressed", state.doubles); load(); });
 $("#view").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   $("#view").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   state.view = b.dataset.v; state.checked.clear(); state.selected = null; state.limit = PAGE;
   $("#doubles").disabled = state.view === "sheet";
+  $("#hidedone").disabled = state.view === "sheet";
   load();
 });
 let qt; $("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; state.limit = PAGE; load(); }, 250); });
