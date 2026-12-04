@@ -224,3 +224,4 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .field textarea{padding:10px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--text);font:inherit;resize:vertical}
 .where-to{font-weight:600;opacity:.85}
 .where-to[data-sheetrow]{cursor:pointer;text-decoration:underline dotted}
+.when input.locked{opacity:.3;cursor:not-allowed}

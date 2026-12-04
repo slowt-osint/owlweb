@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v52 · 04/12 09:35";
+const VERSION = "v53 · 04/12 09:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -384,7 +384,7 @@ function listGeos(q) {
   }
   const n = (q.q || "").trim().toLowerCase();
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
-  return { items: items.slice(0, 500), total: items.length, todo: base.todo };
+  return { items, total: items.length, todo: base.todo };   // the list pages itself ("Show more")
 }
 // one cell of a pasted row: no tabs/line breaks; text with a quote mark goes in quotes (quotes doubled),
 // otherwise Sheets reads a leading " as the start of a quoted cell and mangles it
@@ -666,7 +666,7 @@ function rowHtml(g) {
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
   const opts = ['<option value="">—</option>'].concat(state.units.map((u) => `<option${u === g.unit ? " selected" : ""}>${esc(u)}</option>`)).join("");
   return `<div class="${cls}" data-id="${g.id}">
-    <div class="when"><span class="tickrow"><label><span class="sr">Select</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label>${numOf(g.id) ? `<span class="num${g.status ? " st-" + g.status : g.double === "same" ? " same" : ""}" title="Number on the map">${numOf(g.id)}</span>` : ""}</span><span class="td"><span>${g.time}</span><span class="d">${g.date}</span></span></div>
+    <div class="when"><span class="tickrow"><label><span class="sr">Select</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : g.status ? `class="locked" title="${g.status === "sheet" ? "Already in the sheet or copied" : "Dismissed, merged or done"} · double-click to tick it anyway"` : ""}></label>${numOf(g.id) ? `<span class="num${g.status ? " st-" + g.status : g.double === "same" ? " same" : ""}" title="Number on the map">${numOf(g.id)}</span>` : ""}</span><span class="td"><span>${g.time}</span><span class="d">${g.date}</span></span></div>
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
@@ -722,6 +722,9 @@ function render() {
   const n = state.checked.size;
   $("#selcount").textContent = n ? `${n} row${n === 1 ? "" : "s"} selected` : "No rows selected";
   $("#sendbtn").disabled = !n;
+  const open = openIds();
+  $("#sendallbtn").disabled = !open.length;
+  $("#sendallbtn").textContent = open.length ? `Copy all (${open.length})` : "Copy all";
   $("#mergebtn").disabled = n < 2;
   $("#dismissbtn").disabled = !n;
   drawPins();
@@ -859,7 +862,10 @@ rows.addEventListener("click", (e) => {
   if (e.target.closest("a, input, select, textarea, label")) return;
   if (state.selected !== id) select(id, false);
 });
+// rows already copied/in the sheet or dismissed: the tick box is greyed out; a double-click ticks it anyway
+rows.addEventListener("click", (e) => { if (e.target.matches("[data-check].locked")) e.preventDefault(); }, true);
 rows.addEventListener("dblclick", (e) => {
+  if (e.target.matches("[data-check].locked")) { state.checked.add(+e.target.closest(".row").dataset.id); return render(); }
   const t = e.target.closest("[data-dbl]"); if (!t) return;
   state.editing = { id: +t.closest(".row").dataset.id, field: t.dataset.dbl };
   render();
@@ -1096,6 +1102,9 @@ async function openSend(ids) {
   $("#confirm").focus();
 }
 $("#sendbtn").addEventListener("click", () => openSend([...state.checked]));
+// every row in this list not copied, in the sheet, dismissed, merged or done yet (also past "Show more")
+const openIds = () => state.view === "sheet" ? [] : state.items.filter((g) => !g.status).map((g) => g.id);
+$("#sendallbtn").addEventListener("click", () => openSend(openIds()));
 $("#mergebtn").addEventListener("click", () => openMerge([...state.checked]));
 // merge window: the oldest row stays (time, place, geolocation); you pick which text it keeps
 let mergeIds = [];
