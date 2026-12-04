@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v61 · 04/12 11:00";
+const VERSION = "v62 · 04/12 11:05";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -398,6 +398,12 @@ function withLocal(g) {
 }
 // copying for the sheet always goes oldest on top, whatever order the list or the ticks are in
 const oldestFirst = (a, b) => (new Date(a.iso) - new Date(b.iso)) || a.id - b.id;
+// links in search: same form on both sides, so a pasted link (twitter.com/x.com/mobile., tx.me/t.me, bsky,
+// with or without https:// or ?tracking) or just the post number finds the row
+const linkSearch = (u) => String(u || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^(www|mobile|m)\./, "")
+  .replace(/^(twitter|fxtwitter|vxtwitter|fixupx)\.com\//, "x.com/").replace(/^tx\.me\//, "t.me/").replace(/^t\.me\/s\//, "t.me/")
+  .replace(/[?#].*$/, "").replace(/\/+$/, "");
+const searchKey = (q) => { const t = String(q || "").trim().toLowerCase(); return /^(https?:\/\/|www\.)|^[a-z0-9.-]+\.(com|me|app)\//.test(t) ? linkSearch(t) : t; };
 function doneLine() { const d = store.get("meta").done; return d && d.key ? d : null; }
 const keyLabel = (k) => `${k.slice(8, 10)}/${k.slice(5, 7)} ${k.slice(11)}`;
 function listGeos(q) {
@@ -412,8 +418,9 @@ function listGeos(q) {
     base.todo = items.filter((g) => !g.status).length;
     items.sort((a, b) => (a.posted > b.posted ? -1 : a.posted < b.posted ? 1 : b.id - a.id));   // newest on top
   }
-  const n = (q.q || "").trim().toLowerCase();
-  if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
+  const n = searchKey(q.q);
+  if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit, g.geo,
+    `/p/${g.id}`, ...g.links.map(linkSearch)].join(" ").toLowerCase().includes(n));
   return { items, total: items.length, todo: base.todo };   // the list pages itself ("Show more")
 }
 // one cell of a pasted row: no tabs/line breaks; text with a quote mark goes in quotes (quotes doubled),
@@ -787,7 +794,7 @@ async function load() {
   // To do: rows still to process (not copied yet). Archive: everything in the export.
   // Sheet: the production sheet's current-layer rows (column I = C), read-only.
   if (state.view === "sheet") {
-    const n = state.q.trim().toLowerCase();
+    const n = searchKey(state.q);
     const all = sheet.rows.map(sheetItem).filter(Boolean).reverse();   // newest first
     state.items = n ? all.filter((g) => g.search.includes(n)) : all;
     $("#count").textContent = `${state.items.length} in sheet (C)`;
@@ -1258,7 +1265,7 @@ function sheetItem(r) {
   return { sheet: true, id: -r.row, srow: r.srow, lat: r.lat, lon: r.lon, date: r.date, time: r.time, town: r.town, geo: r.geo,
            side, km: null, flag_text: r.flag, text: r.text, links: r.links, who: r.who, comment: r.comment, unit: r.unit, double: "",
            viewer_url: `${VIEWER}#d=${day}&map=14/${r.lat.toFixed(4)}/${r.lon.toFixed(4)}`,
-           search: [r.date, r.town, r.geo, r.flag, r.text, r.who, r.comment, r.unit, ...r.links].join(" ").toLowerCase() };
+           search: [r.date, r.town, r.geo, r.flag, r.text, r.who, r.comment, r.unit, ...r.links.map(linkSearch)].join(" ").toLowerCase() };
 }
 function sheetRowHtml(g) {
   const links = g.links.map((u) => { const [p, sh] = shortOf(u); return `<span class="xsrc"><a href="${esc(u)}" target="_blank" rel="noopener"><span class="plat">${esc(p)}</span>${esc(sh)}</a></span>`; }).join("");
