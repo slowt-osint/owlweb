@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v64 · 04/12 11:15";
+const VERSION = "v65 · 04/12 19:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set(), hideDone: false };
@@ -400,7 +400,9 @@ function withLocal(g) {
   const done = doneLine();
   o.before_line = !!done && o.posted <= done.key && (!g.fetched || g.fetched <= done.key);
   // processed one way or another: "sheet" (in the sheet or copied) or "gone" (dismissed, merged, done line)
-  o.status = o.in_sheet || o.sent ? "sheet" : o.dismissed || o.merged_into || o.before_line ? "gone" : "";
+  // done when the same post is in the sheet, or the same spot (≤ 5 m, a repost); a spot further away (≤ 50 m)
+  // only gets the "spot in sheet" label and stays open, it can be a new geolocation nearby
+  o.status = (o.in_sheet && (o.in_sheet.kind === "post" || o.in_sheet.m <= 5)) || o.sent ? "sheet" : o.dismissed || o.merged_into || o.before_line ? "gone" : "";
   // "Nearby 0–5 m" is the same spot written with other rounding: show it as a duplicate (red)
   if (g.double === "near" && g.double_with && g.double_with.meters != null && g.double_with.meters <= 5) o.double = "same";
   o.town_edited = o.town !== o.town_orig;
@@ -705,7 +707,7 @@ function rowHtml(g) {
   const tools = g.status !== "sheet";   // in the sheet or copied: nothing left to do, so no buttons
   const mergeBtn = tools && g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · ${g.in_sheet.srow ? "sheet row " + g.in_sheet.srow + ": " : ""}${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.sent ? "" : '<span class="auto" title="Found automatically: nobody marked this row">auto</span> '}${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"}${g.in_sheet.srow ? " row " + g.in_sheet.srow : " · " + esc(g.in_sheet.date) + " " + esc(g.in_sheet.time)}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · ${g.in_sheet.srow ? "sheet row " + g.in_sheet.srow + ": " : ""}${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.sent || g.status !== "sheet" ? "" : '<span class="auto" title="Found automatically: nobody marked this row">auto</span> '}${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"}${g.in_sheet.srow ? " row " + g.in_sheet.srow : " · " + esc(g.in_sheet.date) + " " + esc(g.in_sheet.time)}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
     ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line${doneLine() && doneLine().by ? ", set by " + esc(doneLine().by) : ""}"><span class="auto">auto</span> done line</span>` : "";
   const manualChip = g.manual ? `<span class="chip lang" title="Added by hand${g.by ? " by " + esc(g.by) : ""}">added by hand · <button type="button" class="chipbtn" data-rmmanual title="Remove this row">remove</button></span>` : "";
@@ -1267,7 +1269,7 @@ function matchSheet() {
       }
       if (best) hit = { ...best, kind: "spot", how: (best.m < 2 ? "same geolocation" : `geolocation ${best.m} m away`) + ", other source" };
     }
-    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, srow: hit.srow, kind: hit.kind });
+    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, srow: hit.srow, kind: hit.kind, m: hit.m });
   }
 }
 function sheetYear(ddmm) {
