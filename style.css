@@ -180,7 +180,6 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .townrow{display:flex;align-items:center;gap:6px;min-width:0}
 button.statusbtn{cursor:pointer;font-family:inherit}
 .chip.insheet{background:#123a2c;color:#8fe3b8;border-color:#1d5a43}
-.row.insheet .txt{opacity:.75}
 .dialog.small{max-width:560px}
 .field{display:flex;flex-direction:column;gap:6px;margin:12px 0}
 .field span{font-size:12px;color:var(--muted);font-weight:600}
