@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v54 · 04/12 10:00";
+const VERSION = "v55 · 04/12 10:15";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -655,7 +655,7 @@ function rowHtml(g) {
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · ${rowRef(g.double_with)}</span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · sheet row ${g.in_sheet.row}: ${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"} row ${g.in_sheet.row}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · ${g.in_sheet.srow ? "sheet row " + g.in_sheet.srow + ": " : ""}${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"}${g.in_sheet.srow ? " row " + g.in_sheet.srow : " · " + esc(g.in_sheet.date) + " " + esc(g.in_sheet.time)}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
     ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line">done (line)</span>` : "";
   const manualChip = g.manual ? `<span class="chip lang" title="Added by hand${g.by ? " by " + esc(g.by) : ""}">added by hand · <button type="button" class="chipbtn" data-rmmanual title="Remove this row">remove</button></span>` : "";
@@ -693,7 +693,7 @@ function rowWhere(id) {
   const b = base && base.byId && base.byId.get(id); if (!b) return "";
   const o = withLocal(b);
   if (o.merged_into) return numOf(o.merged_into) ? "merged into #" + numOf(o.merged_into) : "merged";
-  if (o.in_sheet) return { text: (o.in_sheet.kind === "post" ? "sheet" : "spot in sheet") + (o.in_sheet.row ? " row " + o.in_sheet.row : ""), row: o.in_sheet.row };
+  if (o.in_sheet) return { text: (o.in_sheet.kind === "post" ? "sheet" : "spot in sheet") + (o.in_sheet.srow ? " row " + o.in_sheet.srow : ""), row: o.in_sheet.row };
   if (o.sent) return "copied";
   if (o.dismissed) return "dismissed";
   if (o.before_line) return "done (line)";
@@ -703,7 +703,7 @@ function rowRef(w) {
   const n = numOf(w.id);
   if (n) return `<a href="#/p/${w.id}" data-open="${w.id}" title="${esc(w.time)} · ${esc(w.short || "")} · click to open">#${n}</a>`;
   const where = rowWhere(w.id);
-  return `<a href="#/p/${w.id}" data-open="${w.id}" title="Click to open /p/${w.id}">${esc(w.date ? w.date + " " : "")}${esc(w.time || "/p/" + w.id)}${w.short ? " · " + esc(w.short) : ""}</a>${!where ? "" : where.row ? ` <b class="where-to" data-sheetrow="${where.row}" role="button" tabindex="0" title="Show sheet row ${where.row}">${esc(where.text)}</b>` : ` <b class="where-to">${esc(where)}</b>`}`;
+  return `<a href="#/p/${w.id}" data-open="${w.id}" title="Click to open /p/${w.id}">${esc(w.date ? w.date + " " : "")}${esc(w.time || "/p/" + w.id)}${w.short ? " · " + esc(w.short) : ""}</a>${!where ? "" : where.row ? ` <b class="where-to" data-sheetrow="${where.row}" role="button" tabindex="0" title="Show this sheet row">${esc(where.text)}</b>` : ` <b class="where-to">${esc(where)}</b>`}`;
 }
 function rowFor(g) { return g.sheet ? sheetRowHtml(g) : rowHtml(g); }
 function rerenderRow(id) {
@@ -1210,7 +1210,7 @@ function matchSheet() {
       }
       if (best) hit = { ...best, kind: "spot", how: (best.m < 2 ? "same geolocation" : `geolocation ${best.m} m away`) + ", other source" };
     }
-    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, kind: hit.kind });
+    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, srow: hit.srow, kind: hit.kind });
   }
 }
 function sheetYear(ddmm) {
@@ -1224,7 +1224,7 @@ function sheetItem(r) {
   const m = /^(\d{1,2})\/(\d{1,2})/.exec(r.date || "");
   const day = m ? `${sheetYear(r.date)}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
   const side = /^ru/i.test(r.flag) ? "RU" : /^ua/i.test(r.flag) ? "UA" : "";
-  return { sheet: true, id: -r.row, lat: r.lat, lon: r.lon, date: r.date, time: r.time, town: r.town, geo: r.geo,
+  return { sheet: true, id: -r.row, srow: r.srow, lat: r.lat, lon: r.lon, date: r.date, time: r.time, town: r.town, geo: r.geo,
            side, km: null, flag_text: r.flag, text: r.text, links: r.links, who: r.who, comment: r.comment, unit: r.unit, double: "",
            viewer_url: `${VIEWER}#d=${day}&map=14/${r.lat.toFixed(4)}/${r.lon.toFixed(4)}`,
            search: [r.date, r.town, r.geo, r.flag, r.text, r.who, r.comment, r.unit, ...r.links].join(" ").toLowerCase() };
@@ -1232,7 +1232,7 @@ function sheetItem(r) {
 function sheetRowHtml(g) {
   const links = g.links.map((u) => { const [p, sh] = shortOf(u); return `<span class="xsrc"><a href="${esc(u)}" target="_blank" rel="noopener"><span class="plat">${esc(p)}</span>${esc(sh)}</a></span>`; }).join("");
   return `<div class="grid row sheetrow${g.id === state.selected ? " sel" : ""}" data-id="${g.id}">
-    <div class="when"><span class="td"><span>${esc(g.time)}</span><span class="d">${esc(g.date)}</span></span></div>
+    <div class="when">${g.srow ? `<span class="num st-sheet" title="Row in the Google sheet">${g.srow}</span>` : ""}<span class="td"><span>${esc(g.time)}</span><span class="d">${esc(g.date)}</span></span></div>
     <div class="where"><span class="townrow"><span class="town" title="${esc(g.town)}">${esc(g.town) || "—"}</span></span><button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}">copy geo</button></div>
     <div class="frontcell">${g.side ? `<span class="flag"><span class="s ${g.side}">${g.side}</span><span class="k b0">position</span></span>` : `<span class="muted small">${esc(g.flag_text) || "—"}</span>`}</div>
     <div class="textcell"><span class="txt">${esc(g.text)}</span><div class="chips">${g.who ? `<span class="chip lang">by ${esc(g.who)}</span>` : ""}${g.comment ? `<span class="chip edited">${esc(g.comment)}</span>` : ""}</div></div>
@@ -1316,6 +1316,19 @@ async function loadSheet() {
       return { row: i + 1, date: a, time: b, town: c, geo: d, flag: e, text: f, who: j, comment: k, unit: l, links,
                lat: m ? +m[1] : null, lon: m ? +m[2] : null, keys: links.map(linkKey) };
     });
+    // the real row numbers in Google Sheets: read columns I and D of every row (light) and walk both lists,
+    // pairing each current-layer row with the next row that has I = C and the same geolocation
+    try {
+      const all = await gviz(id, tab, "select I, D");
+      const nums = [];
+      all.rows.forEach((r, i) => {
+        if (nums.length >= sheet.rows.length) return;
+        const [iv, dv] = (r.c || []).map(cellText);
+        if (iv === "C" && dv && dv === sheet.rows[nums.length].geo) nums.push(i + 2);   // + header row, 1-based
+      });
+      if (nums.length === sheet.rows.length) sheet.rows.forEach((r, k) => (r.srow = nums[k]));
+      else toast(`Sheet row numbers unknown (matched ${nums.length} of ${sheet.rows.length})`, true);
+    } catch (e) { toast("Sheet read, but not its row numbers: " + e.message, true); }
     sheet.at = new Date();
     // newest row in the sheet (Amsterdam wall-clock "YYYY-MM-DD HH:MM"); ignore typos more than a day ahead
     const ahead = new Date(Date.now() + 864e5).toISOString().slice(0, 16).replace("T", " ");
