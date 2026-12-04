@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v58 · 04/12 10:40";
+const VERSION = "v59 · 04/12 10:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -387,6 +387,8 @@ function withLocal(g) {
   o.before_line = !!done && o.posted <= done.key && (!g.fetched || g.fetched <= done.key);
   // processed one way or another: "sheet" (in the sheet or copied) or "gone" (dismissed, merged, done line)
   o.status = o.in_sheet || o.sent ? "sheet" : o.dismissed || o.merged_into || o.before_line ? "gone" : "";
+  // "Nearby 0–5 m" is the same spot written with other rounding: show it as a duplicate (red)
+  if (g.double === "near" && g.double_with && g.double_with.meters != null && g.double_with.meters <= 5) o.double = "same";
   o.town_edited = o.town !== o.town_orig;
   o.text_edited = o.text !== o.text_orig;
   return o;
