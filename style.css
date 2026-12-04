@@ -33,7 +33,12 @@ button{font:inherit}
 .row:hover{background:#151b22}
 .row.same{background:#21171a}
 .row.sel{background:#1b2633}
-.row.sent{opacity:.55}
+.row.st-sheet{background:#13201a}
+.row.st-gone{background:#171a1e}
+.row.st-gone .textcell,.row.st-gone .where,.row.st-gone .when .td{opacity:.6}
+.row.st-sheet.sel,.row.st-gone.sel{background:#1b2633}
+.num.st-sheet,.pin.st-sheet{background:#3f8f5f}
+.num.st-gone,.pin.st-gone{background:#5b636e}
 .row input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);margin:2px 0 0}
 .when{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:"JetBrains Mono",monospace;font-size:13px}
 .when .td{display:flex;flex-direction:column;gap:2px}

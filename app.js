@@ -2,10 +2,10 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v50 · 04/12 09:10";
+const VERSION = "v51 · 04/12 09:40";
 
 const state = { doubles: false, view: "todo", q: "",
-                items: [], selected: null, checked: new Set(), units: [], editing: null };
+                items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -360,6 +360,8 @@ function withLocal(g) {
   o.posted = g.iso.slice(0, 16).replace("T", " ");
   const done = doneLine();
   o.before_line = !!done && o.posted <= done.key && (!g.fetched || g.fetched <= done.key);
+  // processed one way or another: "sheet" (in the sheet or copied) or "gone" (dismissed, merged, done line)
+  o.status = o.in_sheet || o.sent ? "sheet" : o.dismissed || o.merged_into || o.before_line ? "gone" : "";
   o.town_edited = o.town !== o.town_orig;
   o.text_edited = o.text !== o.text_orig;
   return o;
@@ -370,15 +372,17 @@ function listGeos(q) {
   let items = base.items.map(withLocal);
   if (q.doubles === "1") items = items.filter((g) => g.double);
   if (q.hide_sent === "1") {
-    const n0 = items.length;
+    // To do = everything not processed yet, plus the past 24 h tinted (green: in sheet/copied, grey: dismissed/
+    // merged/done line), plus rows already on screen, so nothing jumps away while you work
+    const since = Date.now() - 24 * 3600e3;
     base.hidden = { sheet: items.filter((g) => g.in_sheet).length, line: items.filter((g) => !g.in_sheet && g.before_line).length };
-    items = items.filter((g) => !g.sent && !g.dismissed && !g.merged_into && !g.in_sheet && !g.before_line);
-    base.hidden.total = n0 - items.length;
+    items = items.filter((g) => !g.status || new Date(g.iso) >= since || state.seen.has(g.id));
+    base.todo = items.filter((g) => !g.status).length;
     items.sort((a, b) => (a.posted < b.posted ? -1 : a.posted > b.posted ? 1 : 0));   // oldest first: work in order
   }
   const n = (q.q || "").trim().toLowerCase();
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
-  return { items: items.slice(0, 500), total: items.length };
+  return { items: items.slice(0, 500), total: items.length, todo: base.todo };
 }
 // one cell of a pasted row: no tabs/line breaks; text with a quote mark goes in quotes (quotes doubled),
 // otherwise Sheets reads a leading " as the start of a quoted cell and mangles it
@@ -534,7 +538,7 @@ const pinById = new Map();
 const dotStyle = (g, sel) => ({ radius: sel ? 8 : 4, weight: sel ? 3 : 1, color: sel ? "#fff" : "#0b0e12",
   fillColor: g.side === "RU" ? "#e8743b" : g.side === "UA" ? "#4a90e2" : "#9aa4b2", fillOpacity: 0.9 });
 const pinIcon = (g, i, sel) => L.divIcon({ className: "", iconSize: sel ? [34, 34] : [26, 26],
-  html: `<div class="pin${g.double === "same" ? " same" : ""}${sel ? " sel" : ""}">${i + 1}</div>` });
+  html: `<div class="pin${g.status ? " st-" + g.status : g.double === "same" ? " same" : ""}${sel ? " sel" : ""}">${i + 1}</div>` });
 function drawPins() {
   pins.clearLayers(); pinById.clear();
   if (state.view === "sheet") {   // up to ~2,000 sheet rows: light dots on a canvas instead of numbered pins
@@ -637,7 +641,7 @@ function srcExtra(g) {
   return kids + extra + fromText + add;
 }
 function rowHtml(g) {
-  const cls = ["grid", "row", g.dismissed || g.merged_into ? "sent" : "", g.in_sheet && g.in_sheet.kind === "post" ? "insheet" : "", g.double, g.id === state.selected ? "sel" : "", g.sent ? "sent" : ""].join(" ");
+  const cls = ["grid", "row", g.status ? "st-" + g.status : "", g.in_sheet && g.in_sheet.kind === "post" ? "insheet" : "", g.status ? "" : g.double, g.id === state.selected ? "sel" : ""].join(" ");
   const ed = state.editing;
   const town = ed && ed.id === g.id && ed.field === "town"
     ? `<label><span class="sr">Edit town</span><input class="edit-in" data-edit="town" value="${esc(g.town)}"></label>`
@@ -660,7 +664,7 @@ function rowHtml(g) {
   const units = g.units_ai.map((u) => `<span class="chip unit">${esc(u)}</span>`).join("");
   const opts = ['<option value="">—</option>'].concat(state.units.map((u) => `<option${u === g.unit ? " selected" : ""}>${esc(u)}</option>`)).join("");
   return `<div class="${cls}" data-id="${g.id}">
-    <div class="when"><span class="tickrow"><label><span class="sr">Select</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label>${numOf(g.id) ? `<span class="num${g.double === "same" ? " same" : ""}" title="Number on the map">${numOf(g.id)}</span>` : ""}</span><span class="td"><span>${g.time}</span><span class="d">${g.date}</span></span></div>
+    <div class="when"><span class="tickrow"><label><span class="sr">Select</span><input type="checkbox" data-check ${state.checked.has(g.id) ? "checked" : ""}></label>${numOf(g.id) ? `<span class="num${g.status ? " st-" + g.status : g.double === "same" ? " same" : ""}" title="Number on the map">${numOf(g.id)}</span>` : ""}</span><span class="td"><span>${g.time}</span><span class="d">${g.date}</span></span></div>
     <div class="where">${town}<button type="button" class="geocopy" data-copy="${esc(g.geo)}" title="Copy ${esc(g.geo)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>copy geo</button></div>
     <div class="frontcell${g.flag_edited ? " set" : ""}">${flagHtml(g)}${g.id !== state.selected ? "" : `<span class="setpos" role="group" aria-label="Set position">${["RU", "UA"].map((p) =>
       `<button type="button" data-pos="${p}" class="${p}${g.flag_edited && g.side === p ? " on" : ""}" title="${g.flag_edited && g.side === p ? "Undo: back to " + esc(g.flag_orig) : "Set to " + (p === "RU" ? "Ru" : "Ua") + " Position"}">${p}</button>`).join("")}</span>`}</div>
@@ -757,10 +761,11 @@ async function load() {
   try {
     const d = await api("/api/geos?" + p);
     state.items = d.items;
-    $("#count").textContent = state.view === "archive" ? `${d.total} geolocations` : `${d.total} to process`;
+    if (state.view === "todo") d.items.forEach((g) => state.seen.add(g.id));
+    $("#count").textContent = state.view === "archive" ? `${d.total} geolocations` : `${d.todo} to process`;
     const h = base.hidden || {};
     $("#count").title = state.view === "todo"
-      ? `Oldest first. Hidden: ${h.sheet || 0} already in the sheet, ${h.line || 0} up to the "done" line, the rest copied/dismissed/merged. Archive shows them all.` : "";
+      ? `Oldest first. Rows done more than 24 h ago are left out (${h.sheet || 0} in the sheet, ${h.line || 0} up to the "done" line in total); green = in sheet/copied, grey = dismissed/merged/done. Archive shows them all.` : "";
     doneChip();
     render();
   } catch (e) { toast("Could not load: " + e.message, true); }
