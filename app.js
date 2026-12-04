@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v51 · 04/12 09:40";
+const VERSION = "v52 · 04/12 09:35";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -366,6 +366,8 @@ function withLocal(g) {
   o.text_edited = o.text !== o.text_orig;
   return o;
 }
+// copying for the sheet always goes oldest on top, whatever order the list or the ticks are in
+const oldestFirst = (a, b) => (new Date(a.iso) - new Date(b.iso)) || a.id - b.id;
 function doneLine() { const d = store.get("meta").done; return d && d.key ? d : null; }
 const keyLabel = (k) => `${k.slice(8, 10)}/${k.slice(5, 7)} ${k.slice(11)}`;
 function listGeos(q) {
@@ -378,7 +380,7 @@ function listGeos(q) {
     base.hidden = { sheet: items.filter((g) => g.in_sheet).length, line: items.filter((g) => !g.in_sheet && g.before_line).length };
     items = items.filter((g) => !g.status || new Date(g.iso) >= since || state.seen.has(g.id));
     base.todo = items.filter((g) => !g.status).length;
-    items.sort((a, b) => (a.posted < b.posted ? -1 : a.posted > b.posted ? 1 : 0));   // oldest first: work in order
+    items.sort((a, b) => (a.posted > b.posted ? -1 : a.posted < b.posted ? 1 : b.id - a.id));   // newest on top
   }
   const n = (q.q || "").trim().toLowerCase();
   if (n) items = items.filter((g) => [g.text, g.original, g.town, g.short, g.units_ai.join(" "), g.unit].join(" ").toLowerCase().includes(n));
@@ -490,7 +492,7 @@ async function api(path, body) {
     return { ok: true };
   }
   if (u.pathname === "/api/send") {
-    const geos = body.ids.map((id) => base.byId.get(+id)).filter(Boolean).map(withLocal);
+    const geos = body.ids.map((id) => base.byId.get(+id)).filter(Boolean).map(withLocal).sort(oldestFirst);   // sheet order: oldest on top
     // production sheet columns A–L: date, time, location, geo, flag, text, link(s), H empty, I layer "C",
     // J who checked it, K comment (empty), L unit
     const who = (sheet.cfg && sheet.cfg.name) || "";
@@ -765,7 +767,7 @@ async function load() {
     $("#count").textContent = state.view === "archive" ? `${d.total} geolocations` : `${d.todo} to process`;
     const h = base.hidden || {};
     $("#count").title = state.view === "todo"
-      ? `Oldest first. Rows done more than 24 h ago are left out (${h.sheet || 0} in the sheet, ${h.line || 0} up to the "done" line in total); green = in sheet/copied, grey = dismissed/merged/done. Archive shows them all.` : "";
+      ? `Newest on top (copying puts the oldest on top). Rows done more than 24 h ago are left out (${h.sheet || 0} in the sheet, ${h.line || 0} up to the "done" line in total); green = in sheet/copied, grey = dismissed/merged/done. Archive shows them all.` : "";
     doneChip();
     render();
   } catch (e) { toast("Could not load: " + e.message, true); }
@@ -1085,7 +1087,7 @@ window.addEventListener("popstate", () => {
 let sendIds = [];
 async function openSend(ids) {
   sendIds = ids;
-  const geos = await Promise.all(ids.map((id) => api("/api/geo/" + id)));
+  const geos = (await Promise.all(ids.map((id) => api("/api/geo/" + id)))).sort(oldestFirst);
   $("#modal-title").textContent = `Copy ${geos.length} row${geos.length === 1 ? "" : "s"} for the production sheet`;
   $("#preview").innerHTML = `<div class="prev head"><span>A date</span><span>B time</span><span>C location</span><span>D geolocation</span><span>E flag</span><span>F text</span><span>G link</span><span>I · J · L</span></div>` +
     geos.map((g) => `<div class="prev ${g.double}"><span class="mono">${g.date}</span><span class="mono">${g.time}</span><span>${esc(g.town)}</span><span class="mono">${g.geo}</span><span>${esc(g.flag_text)}</span><span>${esc(g.text)}</span><span class="links">${g.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(shortOf(l)[1])}</a>`).join("")}</span><span class="mono small">C · ${esc((sheet.cfg && sheet.cfg.name) || "—")} · ${esc(g.unit) || "—"}</span></div>`).join("");
