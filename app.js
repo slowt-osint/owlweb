@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v49 · 03/12 21:55";
+const VERSION = "v50 · 04/12 09:10";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null };
@@ -645,7 +645,7 @@ function rowHtml(g) {
   const text = ed && ed.id === g.id && ed.field === "text"
     ? `<label><span class="sr">Edit text</span><textarea class="edit-in" rows="3" data-edit="text">${esc(g.text)}</textarea></label><span class="hint">Enter saves · Shift+Enter new line · Esc cancels</span>`
     : `<span class="txt" data-dbl="text" title="Double-click to edit">${esc(g.text)}</span>`;
-  const dbl = g.double === "same" ? `<span class="chip same">Duplicate with ${rowRef(g.double_with, true)}</span>`
+  const dbl = g.double === "same" ? `<span class="chip same">Duplicate with ${rowRef(g.double_with)}</span>`
     : g.double === "near" ? `<span class="chip near">Nearby ${g.double_with.meters} m · ${rowRef(g.double_with)}</span>` : "";
   const mergeBtn = g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
@@ -681,10 +681,23 @@ function numOf(id) {
     numCache = { items: state.items, limit: state.limit, map: new Map(shownItems().map((g, i) => [g.id, i + 1])) };
   return numCache.map.get(id) || 0;
 }
-// "#17" link to another row, or its time/source when it isn't in the list (done, in sheet, past "Show more")
-function rowRef(w, withShort) {
+// "#17" link to another row; when it isn't in the list: its time, channel and where it went
+// (in the sheet, copied, dismissed, merged, done line, or further down past "Show more")
+function rowWhere(id) {
+  const b = base && base.byId && base.byId.get(id); if (!b) return "";
+  const o = withLocal(b);
+  if (o.merged_into) return numOf(o.merged_into) ? "merged into #" + numOf(o.merged_into) : "merged";
+  if (o.in_sheet) return { text: (o.in_sheet.kind === "post" ? "in sheet" : "spot in sheet") + (o.in_sheet.row ? " r" + o.in_sheet.row : ""), row: o.in_sheet.row };
+  if (o.sent) return "copied";
+  if (o.dismissed) return "dismissed";
+  if (o.before_line) return "done (line)";
+  return state.view === "todo" ? "further down" : "";
+}
+function rowRef(w) {
   const n = numOf(w.id);
-  return `<a href="#/p/${w.id}" data-open="${w.id}"${n ? ` title="${esc(w.time)} · ${esc(w.short || "")}"` : ""}>${n ? "#" + n : esc(w.time) + (withShort && w.short ? " · " + esc(w.short) : "")}</a>`;
+  if (n) return `<a href="#/p/${w.id}" data-open="${w.id}" title="${esc(w.time)} · ${esc(w.short || "")} · click to open">#${n}</a>`;
+  const where = rowWhere(w.id);
+  return `<a href="#/p/${w.id}" data-open="${w.id}" title="Click to open /p/${w.id}">${esc(w.date ? w.date + " " : "")}${esc(w.time || "/p/" + w.id)}${w.short ? " · " + esc(w.short) : ""}</a>${!where ? "" : where.row ? ` <b class="where-to" data-sheetrow="${where.row}" role="button" tabindex="0" title="Show sheet row ${where.row}">${esc(where.text)}</b>` : ` <b class="where-to">${esc(where)}</b>`}`;
 }
 function rowFor(g) { return g.sheet ? sheetRowHtml(g) : rowHtml(g); }
 function rerenderRow(id) {

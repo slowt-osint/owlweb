@@ -217,3 +217,5 @@ button.statusbtn{cursor:pointer;font-family:inherit}
 .mo-text{line-height:1.45;overflow-wrap:anywhere}
 .addrow{display:flex;gap:8px}.addrow input{flex:1}
 .field textarea{padding:10px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--text);font:inherit;resize:vertical}
+.where-to{font-weight:600;opacity:.85}
+.where-to[data-sheetrow]{cursor:pointer;text-decoration:underline dotted}
