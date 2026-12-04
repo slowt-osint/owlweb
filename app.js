@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v56 · 04/12 10:35";
+const VERSION = "v57 · 04/12 10:40";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -595,8 +595,8 @@ function updatePin(id) {
 // spot means reloading the frame (the ?v= counter forces that). The red ring marks the centre = the spot.
 const VIEWER = "https://foosint.github.io/uacontrolmap-viewer/";
 const VIEWER_ZOOM = 8;  // zoom level when an item is clicked
-let mapMode = "owl", owlAt = null, owlN = 0;
-try { if (localStorage.getItem("owl.mapmode") === "pins") mapMode = "pins"; } catch {}
+let mapMode = "pins", owlAt = null, owlN = 0;   // Pins by default; the last choice is remembered
+try { if (localStorage.getItem("owl.mapmode") === "owl") mapMode = "owl"; } catch {}
 // The ring is an overlay at the frame's centre, not part of the viewer. While a spot is shown, a
 // see-through shield lies over the viewer: scrolling and clicking the ring zoom by reloading the viewer
 // centred on the spot, so the ring stays right. "Explore map" lifts the shield (the ring hides, because
