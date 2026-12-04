@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v55 · 04/12 10:15";
+const VERSION = "v56 · 04/12 10:35";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set() };
@@ -37,7 +37,8 @@ async function fetchFirst(urls) {
   throw new Error("not found");
 }
 // ---- shared storage (GitHub) ---------------------------------------------------------------
-// Without a key: decisions are kept in this browser only (localStorage), as before.
+// Without a key: read-only. The shared decisions are read from the public repo (raw files, no API limits)
+// so everyone sees the same; own clicks are kept in this browser on top of them (localStorage).
 // With a key (fine-grained token, owlweb only, Contents read/write, pasted via the Sync button):
 // decisions live on the branch "work" of the repo, one file per week of the post
 // (decisions/2026-W49.json) plus decisions/meta.json (the "done up to here" line). Only the weeks
@@ -47,18 +48,26 @@ async function fetchFirst(urls) {
 const GH_REPO = "slowt-osint/owlweb", GH_BRANCH = "work", GH_DIR = "decisions", OLD_FILE = "decisions.json", META_FILE = "decisions/meta.json";
 const WEEKLY = ["edits", "units", "sent", "dismissed", "merged", "sources"];
 const SHARED = [...WEEKLY, "meta", "manual"];   // meta.done = "done up to here" line; manual = rows added by hand
-const sync = { token: null, user: null, data: null, base: null, files: {}, where: {}, state: "local", error: null, timer: null, saving: false };
+const sync = { token: null, readonly: false, user: null, data: null, base: null, files: {}, where: {}, state: "local", error: null, timer: null, saving: false };
 try { sync.token = localStorage.getItem("owl.ghtoken") || null; } catch {}
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const emptyShared = () => Object.fromEntries(SHARED.map((k) => [k, {}]));
+const localGet = (k) => { try { return JSON.parse(localStorage.getItem("owl." + k)) || {}; } catch { return {}; } };
+const localSet = (k, v) => { try { localStorage.setItem("owl." + k, JSON.stringify(v)); } catch {} };
 const store = {
   get(k) {
-    if (sync.data && SHARED.includes(k)) return sync.data[k] || (sync.data[k] = {});
-    try { return JSON.parse(localStorage.getItem("owl." + k)) || {}; } catch { return {}; }
+    if (!sync.data || !SHARED.includes(k)) return localGet(k);
+    if (sync.readonly) return { ...(sync.data[k] || {}), ...localGet(k) };   // shared + this browser's own clicks
+    return sync.data[k] || (sync.data[k] = {});
   },
   set(k, v) {
-    if (sync.data && SHARED.includes(k)) { sync.data[k] = v; scheduleSave(); return; }
-    try { localStorage.setItem("owl." + k, JSON.stringify(v)); } catch {}
+    if (!sync.data || !SHARED.includes(k)) return localSet(k, v);
+    if (sync.readonly) {   // keep only what differs from the shared decisions (shared ones can't be undone here)
+      const sh = sync.data[k] || {}, own = {};
+      for (const [id, val] of Object.entries(v)) if (JSON.stringify(val) !== JSON.stringify(sh[id])) own[id] = val;
+      return localSet(k, own);
+    }
+    sync.data[k] = v; scheduleSave();
   },
 };
 function whoAmI() { return sync.user || (typeof sheet !== "undefined" && sheet.cfg && sheet.cfg.name) || ""; }
@@ -105,8 +114,17 @@ function neededFiles() {
   for (let t = Date.parse((days[0] || today) + "T00:00:00Z"); t <= Date.parse(today + "T00:00:00Z") + 864e5; t += 864e5) out.add(weekFile(new Date(t).toISOString()));
   return [...out];
 }
+const textTag = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return "raw:" + t.length + ":" + h; };
 async function fetchFile(path, useEtag) {
   const f = sync.files[path];
+  if (!sync.token) {   // read-only: the public raw file; ?t= skips GitHub's 5-minute cache
+    const res = await fetch(`https://raw.githubusercontent.com/${GH_REPO}/${GH_BRANCH}/${path}?t=${Date.now()}`, { cache: "no-cache" });
+    if (res.status === 404) return { data: {}, sha: null, etag: null };
+    if (!res.ok) throw Object.assign(new Error("GitHub answered " + res.status), { status: res.status });
+    const text = await res.text(), tag = textTag(text);
+    if (useEtag && f && f.etag === tag) return null;
+    return { data: JSON.parse(text || "{}"), sha: null, etag: tag };
+  }
   let r;
   try {
     r = await gh(`repos/${GH_REPO}/contents/${path}?ref=${GH_BRANCH}`, useEtag && f && f.etag ? { headers: { "If-None-Match": f.etag } } : {});
@@ -202,25 +220,31 @@ async function migrateOld() {
   scheduleSave();
 }
 async function connectSync() {
-  if (!sync.token) { sync.data = null; return setSync("local"); }
+  sync.readonly = !sync.token;
+  const okState = () => (sync.readonly ? "readonly" : "ok");
   // start from the last known decisions (instant), then check GitHub in the background
   const cached = syncCache.read();
-  if (cached && !sync.data) { sync.files = cached.files || {}; sync.user = cached.user; rebuild(); }
-  setSync(sync.data ? "ok" : "connecting");
+  if (cached && !sync.data) { sync.files = cached.files || {}; sync.user = sync.readonly ? null : cached.user; rebuild(); }
+  setSync(sync.data ? okState() : "connecting");
   try {
     await loadBase().catch(() => {});
     const paths = neededFiles();
-    const [u] = await Promise.all([gh("user").catch(() => null), ensureBranch()]);
-    if (u) sync.user = u.data.login;
+    if (!sync.readonly) {
+      const [u] = await Promise.all([gh("user").catch(() => null), ensureBranch()]);
+      if (u) sync.user = u.data.login;
+    }
     const results = await Promise.all(paths.map((p) => fetchFile(p, true)));
     let changed = !sync.data;
     results.forEach((r, i) => { if (r) { sync.files[paths[i]] = r; changed = true; } });
     if (changed) rebuild();
-    await migrateOld();
+    if (!sync.readonly) await migrateOld();
     syncCache.write();
     if (changed && booted && base) { matchSheet(); if (!state.editing) load(); }   // newer than the copy we started from
-    if (sync.state !== "unsaved" && sync.state !== "saving") setSync("ok");
-  } catch (e) { sync.data = null; setSync("error", e.status === 401 ? "the key is not valid (expired or revoked?)" : e.status === 403 || e.status === 404 ? "the key has no access to " + GH_REPO + " (Contents: read and write?)" : e.message); }
+    if (sync.state !== "unsaved" && sync.state !== "saving") setSync(okState());
+  } catch (e) {
+    if (sync.readonly) { if (!sync.data) setSync("local", "could not read the shared decisions: " + e.message); return; }
+    sync.data = null; setSync("error", e.status === 401 ? "the key is not valid (expired or revoked?)" : e.status === 403 || e.status === 404 ? "the key has no access to " + GH_REPO + " (Contents: read and write?)" : e.message);
+  }
 }
 // last known decisions in this browser, so the page can filter immediately on the next visit
 const syncCache = {
@@ -238,17 +262,18 @@ async function pollSync() {
     if (!changed || sync.state === "unsaved" || sync.saving) return;
     rebuild(); syncCache.write();
     if (base) { matchSheet(); if (!state.editing) load(); }
-    setSync("ok");
-  } catch (e) { setSync("error", e.message); }
+    setSync(sync.readonly ? "readonly" : "ok");
+  } catch (e) { if (!sync.readonly) setSync("error", e.message); }
 }
 function syncBtn() {
   const b = document.getElementById("syncbtn"); if (!b) return;
-  const cls = { local: "", connecting: "busy", ok: "ok", unsaved: "busy", saving: "busy", error: "bad" }[sync.state];
+  const cls = { local: "", readonly: "ok", connecting: "busy", ok: "ok", unsaved: "busy", saving: "busy", error: "bad" }[sync.state];
   b.className = "statusbtn " + cls;
-  b.title = { local: "Decisions are saved in this browser only. Click to connect GitHub storage.",
+  b.title = { local: "Decisions are saved in this browser only" + (sync.error ? " (" + sync.error + ")" : "") + ". Click to connect GitHub storage.",
+              readonly: "Read-only: you see the shared decisions. Your own clicks stay in this browser. Click to add a key and share them.",
               connecting: "Connecting to GitHub…", ok: `Shared via GitHub${sync.user ? " as " + sync.user : ""}: saved`,
               unsaved: "Unsaved changes…", saving: "Saving to GitHub…", error: "GitHub storage: " + sync.error }[sync.state];
-  b.querySelector(".lbl").textContent = sync.state === "local" ? "Local" : "Sync";
+  b.querySelector(".lbl").textContent = sync.state === "local" ? "Local" : sync.state === "readonly" || (sync.readonly && sync.state === "connecting") ? "Read-only" : "Sync";
 }
 window.addEventListener("beforeunload", (e) => { if (sync.state === "unsaved" || sync.state === "saving") { e.preventDefault(); e.returnValue = ""; } });
 let base = null, baseP = null;
@@ -1290,7 +1315,7 @@ async function loadSharedSheet() {
   sheetBtn();
 }
 async function shareSheet() {
-  if (!sync.data) return;
+  if (!sync.data || sync.readonly) return;
   const body = { message: `owlweb: sheet copy, ${sheet.rows.length} rows${whoAmI() ? ` (${whoAmI()})` : ""}`, branch: GH_BRANCH,
                  content: b64enc(JSON.stringify(snapshot())) };
   for (let i = 0; i < 2; i++) {
@@ -1337,7 +1362,7 @@ async function loadSheet() {
       return m && t ? `${sheetYear(r.date)}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")} ${t[1].padStart(2, "0")}:${t[2]}` : null;
     }).filter((k) => k && k <= ahead).sort().pop() || null;
     saveSheetCache();
-    shareSheet().then(() => sync.data && toast(`Sheet copy shared: ${sheet.rows.length} rows`)).catch((e) => toast("Sheet read, but not shared to GitHub: " + e.message, true));
+    shareSheet().then(() => sync.data && !sync.readonly && toast(`Sheet copy shared: ${sheet.rows.length} rows`)).catch((e) => toast("Sheet read, but not shared to GitHub: " + e.message, true));
   } catch (e) { sheet.error = e.message; }
   sheet.loading = false;
   await loadBase().catch(() => {});
@@ -1522,7 +1547,7 @@ $("#addmodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#
 // ---- Sync button / modal ---------------------------------------------------------------
 function openSyncSettings() {
   $("#sync-token").value = "";
-  $("#sync-info").textContent = sync.token ? (sync.state === "error" ? "Problem: " + sync.error : `Connected${sync.user ? " as " + sync.user : ""}. Decisions are shared through ${GH_REPO} (branch ${GH_BRANCH}).`) : "Not connected: decisions are saved in this browser only.";
+  $("#sync-info").textContent = sync.token ? (sync.state === "error" ? "Problem: " + sync.error : `Connected${sync.user ? " as " + sync.user : ""}. Decisions are shared through ${GH_REPO} (branch ${GH_BRANCH}).`) : "Read-only: you see the shared decisions, your own clicks stay in this browser. Add a key to share them.";
   $("#sync-disconnect").hidden = !sync.token;
   $("#syncmodal").hidden = false; $("#sync-token").focus();
 }
@@ -1543,8 +1568,9 @@ $("#sync-save").addEventListener("click", async () => {
 });
 $("#sync-disconnect").addEventListener("click", () => {
   try { localStorage.removeItem("owl.ghtoken"); } catch {}
-  sync.token = null; sync.user = null; sync.data = null; syncCache.clear(); setSync("local");
-  $("#syncmodal").hidden = true; toast("Disconnected: back to this browser only"); load();
+  sync.token = null; sync.user = null; sync.data = null; syncCache.clear();
+  $("#syncmodal").hidden = true; toast("Disconnected: read-only now");
+  connectSync().then(() => { if (base) { matchSheet(); load(); } });
 });
 setInterval(pollSync, 60000);
 
@@ -1559,7 +1585,7 @@ setInterval(pollSync, 60000);
   const data = api("/api/units").then((d) => (state.units = d.units));
   // everything in parallel; the sheet only needs waiting for when there is no recent copy in this browser
   // with a copy of the decisions in this browser, connectSync applies it at once and checks GitHub in the background
-  const syncWait = sync.token && syncCache.read() ? (connectSync(), null) : connectSync();
+  const syncWait = syncCache.read() ? (connectSync(), null) : connectSync();
   sheetFirst = loadSharedSheet();
   const ready = await Promise.race([Promise.all([data, syncWait, sheetCached ? null : sheetFirst]), timeout(10000)]).catch((e) => e);
   if (ready instanceof Error) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + ready.message, true); }
