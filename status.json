@@ -1,0 +1,51 @@
+{
+ "generated": 1796476741,
+ "state": "ok",
+ "alerts": [
+  {
+   "title": "OwlMapper",
+   "value": "running",
+   "state": "ok"
+  },
+  {
+   "title": "Crawl schedules",
+   "value": "on time",
+   "state": "ok",
+   "detail": ""
+  },
+  {
+   "title": "Translations by Ollama",
+   "value": "0",
+   "state": "ok",
+   "detail": ""
+  },
+  {
+   "title": "Claude login",
+   "value": "12 days left",
+   "state": "ok",
+   "detail": ""
+  }
+ ],
+ "info": [
+  {
+   "title": "Last upload",
+   "value": "71 min ago",
+   "state": "info"
+  },
+  {
+   "title": "Last new posts fetched",
+   "value": "76 min ago",
+   "state": "info"
+  },
+  {
+   "title": "Waiting translation",
+   "value": "0",
+   "state": "info"
+  },
+  {
+   "title": "Disk",
+   "value": "36% used",
+   "state": "info"
+  }
+ ]
+}
