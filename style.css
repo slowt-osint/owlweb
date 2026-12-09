@@ -176,6 +176,7 @@ a.btn:hover{text-decoration:none;color:var(--text)}
 .statusbtn .sdot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
 .statusbtn.ok .sdot{background:#3fb950}
 .statusbtn.bad{border-color:#7a2a26;background:#2a1517}
+.statusbtn.warn{border-color:#7a5a1a;background:#2a2212}.statusbtn.warn .sdot{background:#d29922}
 .statusbtn.bad .sdot{background:#f85149}
 .townrow{display:flex;align-items:center;gap:6px;min-width:0}
 button.statusbtn{cursor:pointer;font-family:inherit}

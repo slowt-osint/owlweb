@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=68">
+<link rel="stylesheet" href="style.css?v=69">
 </head>
 <body>
 <header class="top">
@@ -117,7 +117,7 @@
     <label class="field"><span>Tab</span><input id="sheet-tab" type="text" placeholder="Logs 2023-2026"></label>
     <label class="field"><span>Your name (column J when copying)</span><input id="sheet-name" type="text" placeholder="e.g. Kodiak"></label>
     <p class="muted small" id="sheet-info"></p>
-    <div class="actions"><button type="button" id="sheet-refresh">Reload copy</button><span class="spacer"></span><button type="button" id="sheet-cancel">Cancel</button><button type="button" class="primary" id="sheet-save">Save</button></div>
+    <div class="actions"><button type="button" id="sheet-refresh">Reload copy</button><button type="button" id="sheet-emergency" hidden title="Only when the ProDesk copy is old or missing">Read from Google (emergency)</button><span class="spacer"></span><button type="button" id="sheet-cancel">Cancel</button><button type="button" class="primary" id="sheet-save">Save</button></div>
   </div>
 </div>
 <div id="syncmodal" class="modal" hidden>
@@ -132,6 +132,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=68"></script>
+<script src="app.js?v=69"></script>
 </body>
 </html>

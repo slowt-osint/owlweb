@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v68 · 09/12 11:10";
+const VERSION = "v69 · 09/12 11:30";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set(), hideDone: false };
@@ -707,7 +707,7 @@ function rowHtml(g) {
   const tools = g.status !== "sheet";   // in the sheet or copied: nothing left to do, so no buttons
   const mergeBtn = tools && g.double_with && !g.merged_into ? ` <button type="button" class="chipbtn" data-mergewith="${g.double_with.id}" title="Merge these two rows into one">merge</button>` : "";
   const dbl2 = dbl ? dbl.replace(/<\/span>$/, mergeBtn + "</span>") : "";
-  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · ${g.in_sheet.srow ? "sheet row " + g.in_sheet.srow + ": " : ""}${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.sent || g.status !== "sheet" ? "" : '<span class="auto" title="Found automatically: nobody marked this row">auto</span> '}${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"}${g.in_sheet.srow ? " row " + g.in_sheet.srow : " · " + esc(g.in_sheet.date) + " " + esc(g.in_sheet.time)}</span>` : "";
+  const inSheet = g.in_sheet ? `<span class="chip ${g.in_sheet.kind === "post" ? "insheet" : "spotsheet"}" data-sheetrow="${g.in_sheet.row}" role="button" tabindex="0" title="${esc(g.in_sheet.how)} · ${g.in_sheet.srow ? "sheet row " + g.in_sheet.srow + ": " : ""}${esc(g.in_sheet.date)} ${esc(g.in_sheet.time)}${g.in_sheet.town ? " · " + esc(g.in_sheet.town) : ""} · click to show it">${g.sent || g.status !== "sheet" ? "" : '<span class="auto" title="Found automatically: nobody marked this row">auto</span> '}${g.in_sheet.kind === "post" ? "sheet" : "spot in sheet"}${g.in_sheet.emergency ? " (emergency read)" : ""}${g.in_sheet.srow ? " row " + g.in_sheet.srow : " · " + esc(g.in_sheet.date) + " " + esc(g.in_sheet.time)}</span>` : "";
   const line = !g.in_sheet && g.before_line && !g.sent && !g.dismissed && !g.merged_into
     ? `<span class="chip sent" title="Posted and fetched up to the 'done up to here' line${doneLine() && doneLine().by ? ", set by " + esc(doneLine().by) : ""}"><span class="auto">auto</span> done line</span>` : "";
   const manualChip = g.manual ? `<span class="chip lang" title="Added by hand${g.by ? " by " + esc(g.by) : ""}">added by hand · <button type="button" class="chipbtn" data-rmmanual title="Remove this row">remove</button></span>` : "";
@@ -1269,7 +1269,7 @@ function matchSheet() {
       }
       if (best) hit = { ...best, kind: "spot", how: (best.m < 2 ? "same geolocation" : `geolocation ${best.m} m away`) + ", other source" };
     }
-    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, srow: hit.srow, kind: hit.kind, m: hit.m });
+    if (hit) sheet.match.set(g.id, { date: hit.date, time: hit.time, town: hit.town, how: hit.how, row: hit.row, srow: hit.srow, kind: hit.kind, m: hit.m, emergency: !!hit.emergency });
   }
 }
 function sheetYear(ddmm) {
@@ -1309,9 +1309,11 @@ function sheetBtn() {
   const b = $("#sheetbtn");
   const age = sheet.at ? Math.round((Date.now() - sheet.at.getTime()) / 60000) : null;
   const ageTxt = age == null ? "" : age < 60 ? `${age} min` : age < 48 * 60 ? `${Math.round(age / 60)} h` : `${Math.round(age / 1440)} d`;
-  b.className = "statusbtn" + (sheet.loading ? " busy" : sheet.error ? " bad" : sheet.rows.length ? " ok" : "");
+  const stale = sheetAge() != null && sheetAge() > SHEET_STALE;
+  b.className = "statusbtn" + (sheet.loading ? " busy" : sheet.error ? " bad" : stale ? " warn" : sheet.rows.length ? " ok" : "");
   b.querySelector(".lbl").textContent = sheet.loading ? "Sheet…" : ageTxt ? `Sheet · ${ageTxt}` : "Sheet";
-  b.title = sheet.loading ? "Reading the sheet from Google…" : sheet.error ? "Sheet: " + sheet.error
+  b.title = sheet.loading ? "Reading the sheet…" : sheet.error ? "Sheet: " + sheet.error
+    : stale ? `The ProDesk copy of the sheet is ${ageTxt} old (ProDesk down?). Click: Reload copy, or Read from Google (emergency).`
     : !sheet.rows.length ? "No copy of the sheet yet: open and click Refresh"
     : `${sheet.source === "prodesk" ? "ProDesk copy" : "Copy"} of the sheet from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}: ${sheet.rows.length} rows · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot. Click to refresh.`;
 }
@@ -1327,9 +1329,40 @@ function combineSheet() {
   const rec = sheet.recent;
   if (!rec) return;
   const old = sheet.archive && sheet.archive.rows ? sheet.archive.rows.filter((r) => r.srow < rec.first_row) : [];
-  sheet.rows = [...old, ...rec.rows].map((r, i) => ({ ...r, row: i + 1, keys: (r.links || []).map(linkKey) }));
+  let all = [...old, ...rec.rows];
+  if (sheet.emergency && sheet.emergency.at > Date.parse(rec.at || 0)) {
+    const have = new Set(all.map((r) => r.geo + "|" + r.date + "|" + r.time));
+    all = all.concat(sheet.emergency.rows.filter((r) => !have.has(r.geo + "|" + r.date + "|" + r.time)));
+  } else sheet.emergency = null;   // a ProDesk copy newer than the emergency read takes over again
+  sheet.rows = all.map((r, i) => ({ ...r, row: i + 1, keys: (r.links || []).map(linkKey) }));
   sheet.first_row = old.length ? old[0].srow : rec.first_row; sheet.last_row = rec.last_row;
   sheet.archived = old.length; sheet.total = sheet.rows.length;
+}
+// minutes since the ProDesk made the copy (null without a ProDesk copy)
+const sheetAge = () => (sheet.source === "prodesk" && sheet.at ? (Date.now() - sheet.at.getTime()) / 60000 : null);
+const SHEET_STALE = 60;
+// Emergency: the ProDesk copy is old or missing (ProDesk down). Read Google directly. That read only sees rows
+// visible under the sheet's filter and has no real row numbers, so it only ADDS rows (matches) on top of the
+// ProDesk copy, stays in this browser and isn't shared; the next fresh ProDesk copy replaces it.
+async function emergencySheet() {
+  const id = sheet.cfg && sheetId(sheet.cfg.link);
+  if (!id) return toast("Set the production sheet link in Sheet settings first", true);
+  if (!sheet.recent) { toast("No ProDesk copy: reading the sheet from Google…"); return loadSheet(); }
+  sheet.loading = true; sheetBtn();
+  try {
+    const t = await gviz(id, sheet.cfg.tab || "Logs 2023-2026", "select A, B, C, D, E, F, G, J, K, L where D is not null and I = 'C'");
+    const rows = t.rows.map((r) => {
+      const [a, b, c, d, e, f, g, j, k, l] = r.c.map(cellText);
+      const m = /(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)/.exec(d);
+      return { date: a, time: b, town: c, geo: d, flag: e, text: f, who: j, comment: k, unit: l, links: g.match(/https?:\/\/\S+/g) || [],
+               lat: m ? +m[1] : null, lon: m ? +m[2] : null, emergency: true };
+    });
+    const before = sheet.rows.length;
+    sheet.emergency = { at: Date.now(), rows };
+    combineSheet(); matchSheet(); if (!state.editing) load();
+    toast(`Emergency read: ${rows.length} rows from Google, ${sheet.rows.length - before} not in the ProDesk copy (only rows visible under the sheet's filter; this browser only)`);
+  } catch (e) { toast("Emergency read failed: " + e.message, true); }
+  sheet.loading = false; sheetBtn();
 }
 async function loadSheetArchive() {
   if (!sheet.archive) { try { sheet.archive = JSON.parse(localStorage.getItem("owl.sheetarchive")); } catch {} }
@@ -1449,11 +1482,16 @@ function openSheetSettings() {
   $("#sheet-info").textContent = sheet.error ? "Last refresh failed: " + sheet.error
     : sheet.rows.length && sheet.source === "prodesk" ? `Copy from the ProDesk: ${sheet.rows.length} rows, sheet rows ${sheet.first_row}–${sheet.last_row}${sheet.archived ? ` (${sheet.archived} from the 90-day archive of ${sheet.archive && sheet.archive.at ? new Date(sheet.archive.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}, the rest updated every 15 min)` : " (updated every 15 min)"}, from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows. The link and tab here are only used without a ProDesk copy.`
     : sheet.rows.length ? `Current copy: ${sheet.rows.length} current-layer (C) rows from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows.` : "No copy yet.";
+  const old = sheet.source !== "prodesk" || sheetAge() > SHEET_STALE;
+  $("#sheet-emergency").hidden = !old;
+  if (old && sheet.source === "prodesk") $("#sheet-info").textContent += ` ⚠ The ProDesk copy is ${Math.round(sheetAge() / 60 * 10) / 10} h old: the ProDesk may be down. "Read from Google (emergency)" adds the rows Google shows (only those visible under the sheet's filter, no real row numbers) on top, in this browser only.`;
+  if (sheet.emergency) $("#sheet-info").textContent += ` Emergency read active: ${sheet.emergency.rows.length} rows from Google (${new Date(sheet.emergency.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}).`;
   $("#sheetmodal").hidden = false; $("#sheet-link").focus();
 }
 $("#sheetbtn").addEventListener("click", openSheetSettings);
 $("#sheet-cancel").addEventListener("click", () => ($("#sheetmodal").hidden = true));
 $("#sheetmodal").addEventListener("keydown", (e) => { if (e.key === "Escape") $("#sheetmodal").hidden = true; });
+$("#sheet-emergency").addEventListener("click", () => { $("#sheetmodal").hidden = true; emergencySheet(); });
 $("#sheet-refresh").addEventListener("click", () => { $("#sheet-save").dataset.refresh = "1"; $("#sheet-save").click(); $("#sheet-save").dataset.refresh = ""; });
 $("#sheet-save").addEventListener("click", () => {
   const link = $("#sheet-link").value.trim(), tab = $("#sheet-tab").value.trim() || "Logs 2023-2026", name = $("#sheet-name").value.trim();
@@ -1671,6 +1709,7 @@ setInterval(pollSync, 60000);
   sheetFirst = loadSharedSheet();
   loadSheetArchive();
   setInterval(() => { if (!document.hidden) loadProdeskSheet(); }, 5 * 60e3);
+  setInterval(sheetBtn, 60e3);
   const ready = await Promise.race([Promise.all([data, syncWait, sheetCached ? null : sheetFirst]), timeout(10000)]).catch((e) => e);
   if (ready instanceof Error) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + ready.message, true); }
   if (ready === "timeout") toast("Still waiting for the sheet or GitHub: showing what's there; it will update", true);
