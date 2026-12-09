@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v65 · 04/12 19:45";
+const VERSION = "v66 · 09/12 11:00";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set(), hideDone: false };
@@ -1313,15 +1313,16 @@ function sheetBtn() {
   b.querySelector(".lbl").textContent = sheet.loading ? "Sheet…" : ageTxt ? `Sheet · ${ageTxt}` : "Sheet";
   b.title = sheet.loading ? "Reading the sheet from Google…" : sheet.error ? "Sheet: " + sheet.error
     : !sheet.rows.length ? "No copy of the sheet yet: open and click Refresh"
-    : `Copy of the sheet from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}: ${sheet.rows.length} current-layer (C) rows · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot. Click to refresh.`;
+    : `${sheet.source === "prodesk" ? "ProDesk copy" : "Copy"} of the sheet from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}: ${sheet.rows.length} rows · ${[...sheet.match.values()].filter((m) => m.kind === "post").length} same post, ${[...sheet.match.values()].filter((m) => m.kind === "spot").length} same spot. Click to refresh.`;
 }
 // The sheet is read from Google only on request (Refresh in the Sheet settings). The result is kept
 // in this browser and, when GitHub storage is connected, saved as sheet.json on the "work" branch,
 // so every device (and visitors without a key) start from the same copy without asking Google.
 const SHEET_FILE = "sheet.json";
-function snapshot() { return { at: sheet.at && sheet.at.toISOString(), lastKey: sheet.lastKey, rows: sheet.rows.map(({ keys, ...r }) => r) }; }
+function snapshot() { return { at: sheet.at && sheet.at.toISOString(), lastKey: sheet.lastKey, source: sheet.source, first_row: sheet.first_row, last_row: sheet.last_row, rows: sheet.rows.map(({ keys, ...r }) => r) }; }
 function applySnapshot(c) {
   if (!c || !Array.isArray(c.rows)) return false;
+  sheet.source = c.source || "google"; sheet.first_row = c.first_row || null; sheet.last_row = c.last_row || null;
   sheet.rows = c.rows.map((r) => ({ ...r, keys: (r.links || []).map(linkKey) }));
   sheet.lastKey = c.lastKey || null; sheet.at = c.at ? new Date(c.at) : null; sheet.total = sheet.rows.length; sheet.error = null;
   return true;
@@ -1330,8 +1331,20 @@ function sheetFromCache() {
   try { return applySnapshot(JSON.parse(localStorage.getItem("owl.sheetcache"))); } catch { return false; }
 }
 function saveSheetCache() { try { localStorage.setItem("owl.sheetcache", JSON.stringify(snapshot())); } catch {} }
+// The ProDesk copy (data branch, every 15 min): the CSV export of the sheet, past 30 days, all rows at their
+// real row numbers and not affected by the sheet's filter. When it's there it's used, and Google isn't asked.
+async function loadProdeskSheet(force) {
+  const c = await fetchFirst([LIVE_DATA && LIVE_DATA + "sheet.json", "data/sheet.json"].filter(Boolean)).catch(() => null);
+  if (!c || c.source !== "prodesk" || !Array.isArray(c.rows)) return false;
+  if (force || sheet.source !== "prodesk" || !sheet.at || Date.parse(c.at) > sheet.at.getTime()) {
+    applySnapshot(c); saveSheetCache();
+    if (booted && base) { matchSheet(); sheetBtn(); if (!state.editing) load(); }
+  }
+  return true;
+}
 async function loadSharedSheet() {
-  // the shared copy: via the API with a key (fresh), otherwise the public raw file (cached up to ~5 min)
+  if (await loadProdeskSheet()) return sheetBtn();
+  // no ProDesk copy (yet): the copy someone read from Google, via the API with a key, else the public raw file
   try {
     let c = null;
     if (sync.token) {
@@ -1349,7 +1362,7 @@ async function loadSharedSheet() {
   sheetBtn();
 }
 async function shareSheet() {
-  if (!sync.data || sync.readonly) return;
+  if (!sync.data || sync.readonly || sheet.source === "prodesk") return;
   const body = { message: `owlweb: sheet copy, ${sheet.rows.length} rows${whoAmI() ? ` (${whoAmI()})` : ""}`, branch: GH_BRANCH,
                  content: b64enc(JSON.stringify(snapshot())) };
   for (let i = 0; i < 2; i++) {
@@ -1408,6 +1421,7 @@ function openSheetSettings() {
   $("#sheet-tab").value = (sheet.cfg && sheet.cfg.tab) || "Logs 2023-2026";
   $("#sheet-name").value = (sheet.cfg && sheet.cfg.name) || "";
   $("#sheet-info").textContent = sheet.error ? "Last refresh failed: " + sheet.error
+    : sheet.rows.length && sheet.source === "prodesk" ? `Copy from the ProDesk (updated every 15 min): ${sheet.rows.length} rows of the past 30 days, sheet rows ${sheet.first_row}–${sheet.last_row}, from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows. The link and tab here are only used without a ProDesk copy.`
     : sheet.rows.length ? `Current copy: ${sheet.rows.length} current-layer (C) rows from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows.` : "No copy yet.";
   $("#sheetmodal").hidden = false; $("#sheet-link").focus();
 }
@@ -1422,7 +1436,14 @@ $("#sheet-save").addEventListener("click", () => {
   try { sheet.cfg ? localStorage.setItem("owl.sheet", JSON.stringify(sheet.cfg)) : localStorage.removeItem("owl.sheet"); } catch {}
   renameMine(); if (base) load();
   $("#sheetmodal").hidden = true;
-  if ($("#sheet-save").dataset.refresh === "1" && link) { toast("Reading the sheet from Google…"); loadSheet(); }
+  if ($("#sheet-save").dataset.refresh === "1") {
+    sheet.loading = true; sheetBtn();
+    loadProdeskSheet(true).then((ok) => {
+      sheet.loading = false; sheetBtn();
+      if (ok) return toast(`Sheet copy from the ProDesk: ${sheet.rows.length} rows (sheet rows ${sheet.first_row}–${sheet.last_row})`);
+      if (link) { toast("No ProDesk copy: reading the sheet from Google…"); loadSheet(); }
+    });
+  }
   else toast("Saved");
 });
 // start: this browser's copy at once; the shared copy (if newer) in the background or, without a local copy, awaited
@@ -1622,6 +1643,7 @@ setInterval(pollSync, 60000);
   // with a copy of the decisions in this browser, connectSync applies it at once and checks GitHub in the background
   const syncWait = syncCache.read() ? (connectSync(), null) : connectSync();
   sheetFirst = loadSharedSheet();
+  setInterval(() => { if (!document.hidden) loadProdeskSheet(); }, 5 * 60e3);
   const ready = await Promise.race([Promise.all([data, syncWait, sheetCached ? null : sheetFirst]), timeout(10000)]).catch((e) => e);
   if (ready instanceof Error) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + ready.message, true); }
   if (ready === "timeout") toast("Still waiting for the sheet or GitHub: showing what's there; it will update", true);
