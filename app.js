@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v67 · 09/12 10:45";
+const VERSION = "v68 · 09/12 11:10";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set(), hideDone: false };
@@ -1320,17 +1320,43 @@ function sheetBtn() {
 // so every device (and visitors without a key) start from the same copy without asking Google.
 const SHEET_FILE = "sheet.json";
 function snapshot() { return { at: sheet.at && sheet.at.toISOString(), lastKey: sheet.lastKey, source: sheet.source, first_row: sheet.first_row, last_row: sheet.last_row, rows: sheet.rows.map(({ keys, ...r }) => r) }; }
+// ProDesk copy in two parts: "recent" (data branch, every 15 min) and "archive" (90 days, archive branch,
+// weekly). Archive rows before the recent part's first row + the recent rows = the copy the site uses.
+const ARCHIVE_URL = LIVE_DATA ? LIVE_DATA.replace(/\/data\/$/, "/archive/") + "sheet-archive.json" : "data/sheet-archive.json";
+function combineSheet() {
+  const rec = sheet.recent;
+  if (!rec) return;
+  const old = sheet.archive && sheet.archive.rows ? sheet.archive.rows.filter((r) => r.srow < rec.first_row) : [];
+  sheet.rows = [...old, ...rec.rows].map((r, i) => ({ ...r, row: i + 1, keys: (r.links || []).map(linkKey) }));
+  sheet.first_row = old.length ? old[0].srow : rec.first_row; sheet.last_row = rec.last_row;
+  sheet.archived = old.length; sheet.total = sheet.rows.length;
+}
+async function loadSheetArchive() {
+  if (!sheet.archive) { try { sheet.archive = JSON.parse(localStorage.getItem("owl.sheetarchive")); } catch {} }
+  try {   // normal browser caching: the file changes once a week
+    const r = await fetch(ARCHIVE_URL);
+    if (!r.ok) return;
+    const c = await r.json();
+    if (!c || !Array.isArray(c.rows) || (sheet.archive && sheet.archive.at === c.at)) return;
+    sheet.archive = c;
+    try { localStorage.setItem("owl.sheetarchive", JSON.stringify(c)); } catch { try { localStorage.removeItem("owl.sheetarchive"); } catch {} }
+    if (sheet.recent) { combineSheet(); if (booted && base) { matchSheet(); sheetBtn(); if (!state.editing) load(); } }
+  } catch {}
+}
 function applySnapshot(c) {
   if (!c || !Array.isArray(c.rows)) return false;
   sheet.source = c.source || "google"; sheet.first_row = c.first_row || null; sheet.last_row = c.last_row || null;
+  sheet.recent = c.source === "prodesk" ? c : null; sheet.archived = 0;
+  if (sheet.recent) { combineSheet(); sheet.lastKey = c.lastKey || null; sheet.at = c.at ? new Date(c.at) : null; sheet.error = null; return true; }
   sheet.rows = c.rows.map((r) => ({ ...r, keys: (r.links || []).map(linkKey) }));
   sheet.lastKey = c.lastKey || null; sheet.at = c.at ? new Date(c.at) : null; sheet.total = sheet.rows.length; sheet.error = null;
   return true;
 }
 function sheetFromCache() {
+  try { sheet.archive = JSON.parse(localStorage.getItem("owl.sheetarchive")); } catch {}
   try { return applySnapshot(JSON.parse(localStorage.getItem("owl.sheetcache"))); } catch { return false; }
 }
-function saveSheetCache() { try { localStorage.setItem("owl.sheetcache", JSON.stringify(snapshot())); } catch {} }
+function saveSheetCache() { try { localStorage.setItem("owl.sheetcache", JSON.stringify(sheet.recent || snapshot())); } catch {} }
 // The ProDesk copy (data branch, every 15 min): the CSV export of the sheet, past 30 days, all rows at their
 // real row numbers and not affected by the sheet's filter. When it's there it's used, and Google isn't asked.
 async function loadProdeskSheet(force) {
@@ -1421,7 +1447,7 @@ function openSheetSettings() {
   $("#sheet-tab").value = (sheet.cfg && sheet.cfg.tab) || "Logs 2023-2026";
   $("#sheet-name").value = (sheet.cfg && sheet.cfg.name) || "";
   $("#sheet-info").textContent = sheet.error ? "Last refresh failed: " + sheet.error
-    : sheet.rows.length && sheet.source === "prodesk" ? `Copy from the ProDesk (updated every 15 min): ${sheet.rows.length} rows of the past 30 days, sheet rows ${sheet.first_row}–${sheet.last_row}, from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows. The link and tab here are only used without a ProDesk copy.`
+    : sheet.rows.length && sheet.source === "prodesk" ? `Copy from the ProDesk: ${sheet.rows.length} rows, sheet rows ${sheet.first_row}–${sheet.last_row}${sheet.archived ? ` (${sheet.archived} from the 90-day archive of ${sheet.archive && sheet.archive.at ? new Date(sheet.archive.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}, the rest updated every 15 min)` : " (updated every 15 min)"}, from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows. The link and tab here are only used without a ProDesk copy.`
     : sheet.rows.length ? `Current copy: ${sheet.rows.length} current-layer (C) rows from ${sheet.at ? sheet.at.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?"}; ${sheet.match.size} matches with the exported rows.` : "No copy yet.";
   $("#sheetmodal").hidden = false; $("#sheet-link").focus();
 }
@@ -1438,9 +1464,9 @@ $("#sheet-save").addEventListener("click", () => {
   $("#sheetmodal").hidden = true;
   if ($("#sheet-save").dataset.refresh === "1") {
     sheet.loading = true; sheetBtn();
-    loadProdeskSheet(true).then((ok) => {
+    Promise.all([loadProdeskSheet(true), loadSheetArchive()]).then(([ok]) => {
       sheet.loading = false; sheetBtn();
-      if (ok) return toast(`Sheet copy from the ProDesk: ${sheet.rows.length} rows (sheet rows ${sheet.first_row}–${sheet.last_row})`);
+      if (ok) return toast(`Sheet copy from the ProDesk: ${sheet.rows.length} rows (sheet rows ${sheet.first_row}–${sheet.last_row}${sheet.archived ? `, ${sheet.archived} from the 90-day archive` : ""})`);
       if (link) { toast("No ProDesk copy: reading the sheet from Google…"); loadSheet(); }
     });
   }
@@ -1643,6 +1669,7 @@ setInterval(pollSync, 60000);
   // with a copy of the decisions in this browser, connectSync applies it at once and checks GitHub in the background
   const syncWait = syncCache.read() ? (connectSync(), null) : connectSync();
   sheetFirst = loadSharedSheet();
+  loadSheetArchive();
   setInterval(() => { if (!document.hidden) loadProdeskSheet(); }, 5 * 60e3);
   const ready = await Promise.race([Promise.all([data, syncWait, sheetCached ? null : sheetFirst]), timeout(10000)]).catch((e) => e);
   if (ready instanceof Error) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + ready.message, true); }
