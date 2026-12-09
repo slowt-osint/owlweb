@@ -2,7 +2,7 @@
 "use strict";
 
 // Shown next to the logo; bump on every change so a refresh shows whether the new version loaded.
-const VERSION = "v66 · 09/12 11:00";
+const VERSION = "v67 · 09/12 10:45";
 
 const state = { doubles: false, view: "todo", q: "",
                 items: [], selected: null, checked: new Set(), units: [], editing: null, seen: new Set(), hideDone: false };
@@ -1648,7 +1648,7 @@ setInterval(pollSync, 60000);
   if (ready instanceof Error) { state.units = []; $("#count").textContent = "no data"; return toast("Could not load data: " + ready.message, true); }
   if (ready === "timeout") toast("Still waiting for the sheet or GitHub: showing what's there; it will update", true);
   booted = true;
-  matchSheet();
+  matchSheet(); sheetBtn();
   await load();
   const m = location.hash.match(/^#\/p\/(\d+)$/);
   if (m) openDetail(+m[1], false);
