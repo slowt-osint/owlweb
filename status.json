@@ -1,0 +1,66 @@
+{
+ "generated": 1797711552,
+ "state": "ok",
+ "alerts": [
+  {
+   "title": "OwlMapper",
+   "value": "running",
+   "state": "ok"
+  },
+  {
+   "title": "Crawl schedules",
+   "value": "on time",
+   "state": "ok",
+   "detail": ""
+  },
+  {
+   "title": "Translations by Ollama",
+   "value": "0",
+   "state": "ok",
+   "detail": ""
+  },
+  {
+   "title": "Claude login",
+   "value": "26 days left",
+   "state": "ok",
+   "detail": ""
+  }
+ ],
+ "info": [
+  {
+   "title": "Last upload",
+   "value": "10 min ago",
+   "state": "info"
+  },
+  {
+   "title": "Last new posts fetched",
+   "value": "16 min ago",
+   "state": "info"
+  },
+  {
+   "title": "Waiting translation",
+   "value": "0",
+   "state": "info"
+  },
+  {
+   "title": "Disk",
+   "value": "36% used",
+   "state": "info"
+  },
+  {
+   "title": "Google sheet copy",
+   "value": "19/12 21:19 (just now)",
+   "state": "info"
+  },
+  {
+   "title": "Google sheet archive (90 days)",
+   "value": "19/12 04:23 (16.9 h ago)",
+   "state": "info"
+  },
+  {
+   "title": "Frontline map",
+   "value": "19/12 21:07 (12 min ago)",
+   "state": "info"
+  }
+ ]
+}
